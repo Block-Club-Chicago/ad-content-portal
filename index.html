@@ -1,0 +1,374 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Ad Content Portal</title>
+<style>
+  :root{
+    --ink:#1a1a2e; --muted:#6b7280; --line:#e5e7eb; --bg:#f6f7f9;
+    --brand:#0f6b4f; --brand-dark:#0b543e; --danger:#b91c1c;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;background:var(--bg);color:var(--ink)}
+  header.site{background:#fff;border-bottom:1px solid var(--line);padding:18px 24px}
+  header.site h1{margin:0;font-size:20px}
+  header.site p{margin:4px 0 0;color:var(--muted);font-size:14px}
+  main{display:grid;grid-template-columns:minmax(340px,520px) 1fr;gap:24px;padding:24px;max-width:1280px;margin:0 auto}
+  @media(max-width:900px){main{grid-template-columns:1fr}}
+  .card{background:#fff;border:1px solid var(--line);border-radius:10px;padding:18px;margin-bottom:18px}
+  .card h2{margin:0 0 12px;font-size:15px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted)}
+  label{display:block;font-size:13px;font-weight:600;margin:10px 0 4px}
+  input[type=text],input[type=url],input[type=email],textarea,select{
+    width:100%;padding:9px 10px;border:1px solid var(--line);border-radius:6px;font-size:14px;font-family:inherit}
+  textarea{min-height:90px;resize:vertical}
+  input:focus,textarea:focus,select:focus{outline:2px solid var(--brand);outline-offset:0;border-color:transparent}
+  .row{display:flex;gap:10px}.row>*{flex:1}
+  .color-row{display:flex;align-items:center;gap:8px;margin:6px 0}
+  .color-row label{margin:0;flex:1;font-weight:500}
+  .color-row input[type=color]{width:42px;height:28px;border:1px solid var(--line);border-radius:6px;padding:2px;background:#fff;cursor:pointer}
+  .block{border:1px solid var(--line);border-radius:8px;margin-bottom:10px;background:#fafafa}
+  .block.dragging{opacity:.4}
+  .block-head{display:flex;align-items:center;gap:8px;padding:8px 10px;cursor:grab;user-select:none}
+  .block-head .grip{color:var(--muted);font-size:16px}
+  .block-head .title{font-weight:600;font-size:13px;flex:1}
+  .block-head button{border:none;background:none;cursor:pointer;color:var(--muted);font-size:13px;padding:2px 6px}
+  .block-head button:hover{color:var(--danger)}
+  .block-body{padding:0 12px 12px}
+  .addbar{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+  .addbar button{border:1px dashed var(--brand);background:#fff;color:var(--brand);border-radius:6px;padding:7px 12px;font-size:13px;cursor:pointer}
+  .addbar button:hover{background:#f0faf6}
+  .drop{border:2px dashed var(--line);border-radius:8px;padding:14px;text-align:center;color:var(--muted);font-size:13px;cursor:pointer}
+  .drop.uploading{border-color:var(--brand);color:var(--brand)}
+  .drop img{max-width:100%;max-height:140px;border-radius:6px;display:block;margin:0 auto 6px}
+  .preview-wrap{position:sticky;top:20px}
+  .preview-frame{background:#fff;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+  .preview-frame iframe{width:100%;height:72vh;border:none;display:block}
+  .submit-btn{width:100%;padding:13px;background:var(--brand);color:#fff;border:none;border-radius:8px;font-size:15px;font-weight:600;cursor:pointer}
+  .submit-btn:hover{background:var(--brand-dark)}
+  .submit-btn:disabled{opacity:.5;cursor:default}
+  .note{font-size:12px;color:var(--muted);margin-top:6px}
+  .msg{padding:12px;border-radius:8px;font-size:14px;margin-top:12px;display:none}
+  .msg.ok{display:block;background:#ecfdf5;color:#065f46;border:1px solid #a7f3d0}
+  .msg.err{display:block;background:#fef2f2;color:#991b1b;border:1px solid #fecaca}
+  .linkrow{display:flex;gap:6px;margin-bottom:6px}
+  .linkrow input{flex:1}
+  .linkrow button{border:none;background:none;color:var(--muted);cursor:pointer}
+</style>
+</head>
+<body>
+<header class="site">
+  <h1>Ad Content Portal</h1>
+  <p>Submit the images, links, and text for your sponsored email. You'll see a live preview on the right.</p>
+</header>
+
+<main>
+<section>
+  <form id="adForm" onsubmit="return false">
+
+    <div class="card">
+      <h2>Your info</h2>
+      <label>Business / campaign name *</label>
+      <input type="text" id="businessName" required maxlength="120">
+      <div class="row">
+        <div><label>Contact name *</label><input type="text" id="contactName" required maxlength="80"></div>
+        <div><label>Contact email *</label><input type="email" id="contactEmail" required maxlength="120"></div>
+      </div>
+      <label>Access code *</label>
+      <input type="text" id="accessCode" required autocomplete="off">
+      <div class="note">Provided by Block Club with your insertion order.</div>
+    </div>
+
+    <div class="card">
+      <h2>Email header</h2>
+      <label>Subject line *</label>
+      <input type="text" id="subject" required maxlength="150">
+      <label>Preheader (preview text)</label>
+      <input type="text" id="preheader" maxlength="150">
+    </div>
+
+    <div class="card">
+      <h2>Sponsor banner</h2>
+      <div class="note" style="margin:0 0 4px">The bar at the top of the email reads &ldquo;A Message For Block Club Readers From <b>your business name</b>&rdquo;.</div>
+      <label>Banner link (where the bar points)</label>
+      <input type="url" id="bannerLink" placeholder="https://your-website.com">
+      <div class="color-row"><label>Banner background</label><input type="color" id="bannerColor" value="#e94c21"></div>
+    </div>
+
+    <div class="card">
+      <h2>Content blocks — drag to reorder</h2>
+      <div id="blocks"></div>
+      <div class="addbar">
+        <button type="button" onclick="addBlock('image')">+ Image</button>
+        <button type="button" onclick="addBlock('headline')">+ Headline</button>
+        <button type="button" onclick="addBlock('text')">+ Text</button>
+        <button type="button" onclick="addBlock('button')">+ Button</button>
+        <button type="button" onclick="addBlock('links')">+ Link list</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Display options</h2>
+      <label>Font</label>
+      <select id="fontFamily">
+        <option value="helvetica, 'helvetica neue', arial, verdana, sans-serif" selected>Helvetica (Block Club default)</option>
+        <option value="Arial, Helvetica, sans-serif">Arial / Helvetica</option>
+        <option value="Georgia, 'Times New Roman', serif">Georgia</option>
+        <option value="'Trebuchet MS', Helvetica, sans-serif">Trebuchet MS</option>
+        <option value="Verdana, Geneva, sans-serif">Verdana</option>
+        <option value="'Courier New', Courier, monospace">Courier New</option>
+      </select>
+      <label>Headline size</label>
+      <select id="headlineSize">
+        <option value="22">Small</option>
+        <option value="28" selected>Medium</option>
+        <option value="34">Large</option>
+      </select>
+      <div class="color-row"><label>Background</label><input type="color" id="bgColor" value="#ffffff"></div>
+      <div class="color-row"><label>Text</label><input type="color" id="textColor" value="#000000"></div>
+      <div class="color-row"><label>Accent / headline</label><input type="color" id="accentColor" value="#000000"></div>
+      <div class="color-row"><label>Button</label><input type="color" id="buttonColor" value="#e94c21"></div>
+      <div class="color-row"><label>Button text</label><input type="color" id="buttonTextColor" value="#ffffff"></div>
+    </div>
+
+    <button class="submit-btn" id="submitBtn" type="button" onclick="submitForm()">Submit for review</button>
+    <div class="note">Nothing is sent to readers directly — Block Club reviews every submission before scheduling.</div>
+    <div class="msg" id="msg"></div>
+  </form>
+</section>
+
+<section class="preview-wrap">
+  <div class="preview-frame"><iframe id="preview" title="Email preview"></iframe></div>
+</section>
+</main>
+
+<script>
+/* ====== CONFIG — edit these before deploying ====== */
+const CONFIG = {
+  // Cloudinary unsigned upload (free tier is fine). Create an "unsigned" upload preset.
+  CLOUDINARY_CLOUD_NAME: "hfxnepxn",
+  CLOUDINARY_UPLOAD_PRESET: "ad_portal",
+  SUBMIT_URL: "/.netlify/functions/submit",
+  MAX_IMAGE_MB: 5
+};
+/* =================================================== */
+
+let blocks = [];
+let uid = 0;
+
+const DEFAULTS = {
+  image:   () => ({ url:"", alt:"", linkUrl:"" }),
+  headline:() => ({ text:"Your headline here" }),
+  text:    () => ({ text:"" }),
+  button:  () => ({ text:"Learn more", url:"" }),
+  links:   () => ({ links:[{label:"",url:""}] })
+};
+const TITLES = { image:"Image", headline:"Headline", text:"Text", button:"Button", links:"Link list" };
+
+function addBlock(type){
+  blocks.push({ id:"b"+(++uid), type, data:DEFAULTS[type]() });
+  render();
+}
+function removeBlock(id){ blocks = blocks.filter(b=>b.id!==id); render(); }
+function upd(id, key, val){
+  const b = blocks.find(b=>b.id===id); if(b){ b.data[key]=val; renderPreview(); }
+}
+function updLink(id, i, key, val){
+  const b = blocks.find(b=>b.id===id); if(b){ b.data.links[i][key]=val; renderPreview(); }
+}
+function addLink(id){ blocks.find(b=>b.id===id).data.links.push({label:"",url:""}); render(); }
+function rmLink(id,i){ const b=blocks.find(b=>b.id===id); b.data.links.splice(i,1); if(!b.data.links.length)b.data.links.push({label:"",url:""}); render(); }
+
+function esc(s){ return (s||"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;"); }
+
+function blockEditor(b){
+  const d = b.data;
+  if(b.type==="image") return `
+    <div class="drop" id="drop-${b.id}" onclick="pickImage('${b.id}')">
+      ${d.url?`<img src="${esc(d.url)}">Click to replace`:"Click to upload an image (max "+CONFIG.MAX_IMAGE_MB+" MB)"}
+    </div>
+    <label>Alt text</label><input type="text" value="${esc(d.alt)}" oninput="upd('${b.id}','alt',this.value)">
+    <label>Link when clicked (optional)</label><input type="url" placeholder="https://" value="${esc(d.linkUrl)}" oninput="upd('${b.id}','linkUrl',this.value)">`;
+  if(b.type==="headline") return `<label>Headline</label><input type="text" maxlength="140" value="${esc(d.text)}" oninput="upd('${b.id}','text',this.value)">`;
+  if(b.type==="text") return `<label>Text (blank line = new paragraph)</label><textarea oninput="upd('${b.id}','text',this.value)">${esc(d.text)}</textarea>`;
+  if(b.type==="button") return `
+    <label>Button label</label><input type="text" maxlength="60" value="${esc(d.text)}" oninput="upd('${b.id}','text',this.value)">
+    <label>Button link</label><input type="url" placeholder="https://" value="${esc(d.url)}" oninput="upd('${b.id}','url',this.value)">`;
+  if(b.type==="links") return d.links.map((l,i)=>`
+    <div class="linkrow">
+      <input type="text" placeholder="Label" value="${esc(l.label)}" oninput="updLink('${b.id}',${i},'label',this.value)">
+      <input type="url" placeholder="https://" value="${esc(l.url)}" oninput="updLink('${b.id}',${i},'url',this.value)">
+      <button type="button" onclick="rmLink('${b.id}',${i})">✕</button>
+    </div>`).join("") + `<div class="addbar"><button type="button" onclick="addLink('${b.id}')">+ Add link</button></div>`;
+  return "";
+}
+
+function render(){
+  const el = document.getElementById("blocks");
+  el.innerHTML = blocks.map(b=>`
+    <div class="block" draggable="true" data-id="${b.id}">
+      <div class="block-head">
+        <span class="grip">⠿</span><span class="title">${TITLES[b.type]}</span>
+        <button type="button" onclick="removeBlock('${b.id}')">Remove</button>
+      </div>
+      <div class="block-body">${blockEditor(b)}</div>
+    </div>`).join("");
+  wireDrag();
+  renderPreview();
+}
+
+function wireDrag(){
+  const container = document.getElementById("blocks");
+  container.querySelectorAll(".block").forEach(el=>{
+    el.addEventListener("dragstart", e=>{ el.classList.add("dragging"); e.dataTransfer.effectAllowed="move"; });
+    el.addEventListener("dragend", ()=>{
+      el.classList.remove("dragging");
+      blocks = [...container.querySelectorAll(".block")].map(n=>blocks.find(b=>b.id===n.dataset.id));
+      renderPreview();
+    });
+  });
+  container.addEventListener("dragover", e=>{
+    e.preventDefault();
+    const dragging = container.querySelector(".dragging"); if(!dragging) return;
+    const after = [...container.querySelectorAll(".block:not(.dragging)")]
+      .find(el=> e.clientY <= el.getBoundingClientRect().top + el.offsetHeight/2);
+    after ? container.insertBefore(dragging, after) : container.appendChild(dragging);
+  });
+}
+
+function pickImage(id){
+  const inp = document.createElement("input");
+  inp.type="file"; inp.accept="image/png,image/jpeg,image/gif,image/webp";
+  inp.onchange = async ()=>{
+    const f = inp.files[0]; if(!f) return;
+    if(f.size > CONFIG.MAX_IMAGE_MB*1024*1024) return alert("Image too large (max "+CONFIG.MAX_IMAGE_MB+" MB).");
+    const drop = document.getElementById("drop-"+id);
+    drop.classList.add("uploading"); drop.textContent="Uploading…";
+    try{
+      const fd = new FormData();
+      fd.append("file", f);
+      fd.append("upload_preset", CONFIG.CLOUDINARY_UPLOAD_PRESET);
+      const r = await fetch(`https://api.cloudinary.com/v1_1/${CONFIG.CLOUDINARY_CLOUD_NAME}/image/upload`,{method:"POST",body:fd});
+      const j = await r.json();
+      if(!j.secure_url) throw new Error(j.error?.message||"upload failed");
+      upd(id,"url",j.secure_url); render();
+    }catch(err){ alert("Upload failed: "+err.message); render(); }
+  };
+  inp.click();
+}
+
+function styles(){
+  return {
+    fontFamily: document.getElementById("fontFamily").value,
+    headlineSize: document.getElementById("headlineSize").value,
+    bgColor: document.getElementById("bgColor").value,
+    textColor: document.getElementById("textColor").value,
+    accentColor: document.getElementById("accentColor").value,
+    buttonColor: document.getElementById("buttonColor").value,
+    buttonTextColor: document.getElementById("buttonTextColor").value
+  };
+}
+
+/* Build the ad block HTML (email-safe tables, matched to Block Club's
+   production ad emails). Mirrored server-side in submit.js — keep in sync. */
+function buildAdHtml(blocks, s){
+  const F = s.fontFamily;
+  const rows = blocks.map(b=>{
+    const d=b.data;
+    if(b.type==="image" && d.url){
+      const img = `<img class="adapt-img" src="${esc(d.url)}" alt="${esc(d.alt)}" width="550" style="display:block;width:100%;max-width:550px;height:auto;border:0;outline:none;">`;
+      return `<tr><td align="center" style="padding:10px 0;Margin:0;font-size:0px;">${d.linkUrl?`<a target="_blank" href="${esc(d.linkUrl)}">${img}</a>`:img}</td></tr>`;
+    }
+    if(b.type==="headline" && d.text)
+      return `<tr><td align="center" style="Margin:0;padding:10px 20px;"><h1 style="Margin:0;line-height:1.3;mso-line-height-rule:exactly;font-family:${F};font-size:${s.headlineSize}px;font-weight:bold;color:${s.accentColor};">${esc(d.text)}</h1></td></tr>`;
+    if(b.type==="text" && d.text){
+      const paras = d.text.split(/\n\s*\n/).map(p=>
+        `<p style="Margin:0;mso-line-height-rule:exactly;font-family:${F};line-height:24px;color:${s.textColor};font-size:16px;">${esc(p).replace(/\n/g,"<br>")}</p>`
+      ).join(`<p style="Margin:0;line-height:24px;font-size:16px;"><br></p>`);
+      return `<tr><td align="left" style="padding:20px;Margin:0;">${paras}</td></tr>`;
+    }
+    if(b.type==="button" && d.text && d.url)
+      return `<tr><td align="center" style="Margin:0;padding:10px 20px 20px;"><span style="border-width:0px;background:${s.buttonColor};display:inline-block;border-radius:3px;"><a href="${esc(d.url)}" target="_blank" style="text-decoration:none;mso-line-height-rule:exactly;color:${s.buttonTextColor};font-size:18px;display:inline-block;background:${s.buttonColor};border-radius:3px;font-family:${F};font-weight:bold;line-height:22px;text-align:center;padding:10px 15px;">${esc(d.text)}</a></span></td></tr>`;
+    if(b.type==="links"){
+      const ls = d.links.filter(l=>l.url);
+      if(!ls.length) return "";
+      return `<tr><td align="left" style="padding:10px 20px;Margin:0;">${ls.map(l=>`<p style="Margin:0;line-height:24px;font-size:16px;"><a href="${esc(l.url)}" target="_blank" style="font-family:${F};color:${s.accentColor};font-size:16px;">${esc(l.label||l.url)}</a></p>`).join("")}</td></tr>`;
+    }
+    return "";
+  }).join("");
+  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background-color:${s.bgColor};">${rows}</table>`;
+}
+
+function renderPreview(){
+  const s = styles();
+  const bizName = document.getElementById("businessName").value.trim() || "[Your Business]";
+  const bannerColor = document.getElementById("bannerColor").value;
+  const font = "helvetica,'helvetica neue',arial,verdana,sans-serif";
+  const doc = document.getElementById("preview").contentDocument;
+  doc.open();
+  doc.write(`<body style="margin:0;background:#eeeeee;padding:12px 10px;">
+    <div style="max-width:550px;margin:0 auto 8px;font:12px/1.4 Arial;color:#666;">
+      <b>Subject:</b> ${esc(document.getElementById("subject").value)||"<i>(subject line)</i>"}<br>
+      <b>Preview text:</b> ${esc(document.getElementById("preheader").value)||"<i>(preheader)</i>"}
+    </div>
+    <div style="max-width:550px;margin:0 auto;">
+      <div style="text-align:center;padding:12px 20px;font-family:${font};font-size:12px;"><u>View In Browser</u></div>
+      <img src="https://content.app-us1.com/Wjwe8/2023/11/20/cea72ffe-3a57-457a-8648-db4ba7fb2ed3.png?id=26186239" alt="Block Club Chicago" style="display:block;width:100%;background:#fff;">
+      <div style="background:#fff;padding:0 30px;">
+        <div style="background:${bannerColor};color:#fff;text-align:center;padding:10px 5px;font-family:${font};font-size:16px;font-weight:bold;line-height:19px;">A Message For Block Club Readers From ${esc(bizName)}</div>
+      </div>
+      <div style="border-bottom:8px solid #000;background:#fff;">${buildAdHtml(blocks, s)}</div>
+      <div style="padding:20px;"><div style="background:#6c6b6b;color:#fff;padding:20px;font-family:${font};font-size:14px;line-height:1.5;"><em>This message was sent on behalf of our advertising partners…</em></div></div>
+    </div></body>`);
+  doc.close();
+}
+
+["fontFamily","headlineSize","bgColor","textColor","accentColor","buttonColor","buttonTextColor","subject","preheader","businessName","bannerColor","bannerLink"]
+  .forEach(id=>document.getElementById(id).addEventListener("input", renderPreview));
+
+async function submitForm(){
+  const msg = document.getElementById("msg");
+  msg.className="msg";
+  const required = ["businessName","contactName","contactEmail","subject","accessCode"];
+  for(const id of required){
+    if(!document.getElementById(id).value.trim()){
+      msg.className="msg err"; msg.textContent="Please complete all required fields."; return;
+    }
+  }
+  if(!blocks.some(b=> (b.type==="image"&&b.data.url) || (["headline","text"].includes(b.type)&&b.data.text) )){
+    msg.className="msg err"; msg.textContent="Add at least one content block (image, headline, or text)."; return;
+  }
+  const btn = document.getElementById("submitBtn");
+  btn.disabled=true; btn.textContent="Submitting…";
+  try{
+    const r = await fetch(CONFIG.SUBMIT_URL,{
+      method:"POST", headers:{"Content-Type":"application/json"},
+      body: JSON.stringify({
+        accessCode: document.getElementById("accessCode").value.trim(),
+        businessName: document.getElementById("businessName").value.trim(),
+        contactName: document.getElementById("contactName").value.trim(),
+        contactEmail: document.getElementById("contactEmail").value.trim(),
+        subject: document.getElementById("subject").value.trim(),
+        preheader: document.getElementById("preheader").value.trim(),
+        bannerColor: document.getElementById("bannerColor").value,
+        bannerLink: document.getElementById("bannerLink").value.trim(),
+        styles: styles(),
+        blocks
+      })
+    });
+    const j = await r.json().catch(()=>({}));
+    if(!r.ok) throw new Error(j.error||("Server error "+r.status));
+    msg.className="msg ok";
+    msg.textContent="Submitted! Block Club will review your ad and follow up at "+document.getElementById("contactEmail").value+".";
+    btn.textContent="Submitted ✓";
+  }catch(err){
+    msg.className="msg err"; msg.textContent="Submission failed: "+err.message;
+    btn.disabled=false; btn.textContent="Submit for review";
+  }
+}
+
+/* start with a sensible default layout */
+addBlock("image"); addBlock("headline"); addBlock("text"); addBlock("button");
+</script>
+</body>
+</html>
