@@ -15,8 +15,8 @@ global.fetch = async (url, opts) => {
 (async () => {
   const r = await h({
     httpMethod: "POST", body: JSON.stringify({
-      accessCode: "c", businessName: "The Ravenswood Chamber Of Commerce", contactName: "J", contactEmail: "j@x.com",
-      subject: "The Beer List Is Here!", preheader: "A Message For Block Club Readers",
+      accessCode: "c", businessName: "The Ravenswood Chamber Of Commerce",
+      subject: "The Beer List Is Here!",
       bannerColor: "#86b953", bannerLink: "https://ravenswoodchicago.org/signature-events/ravenswood-on-tap/",
       styles: { fontFamily: "helvetica, 'helvetica neue', arial, verdana, sans-serif", headlineSize: "28", bgColor: "#ffffff", textColor: "#000000", accentColor: "#000000", buttonColor: "#86b953", buttonTextColor: "#ffffff" },
       blocks: [
@@ -47,7 +47,9 @@ global.fetch = async (url, opts) => {
     "view-in-browser intact": html.includes("%WEBCOPY%"),
     "black rule intact": html.includes("border-bottom:8px solid #000000"),
     "subject set": putBody.message.subject === "The Beer List Is Here!",
-    "preheader set": putBody.message.preheader_text === "A Message For Block Club Readers",
+    "from name fixed": putBody.message.fromname === "Block Club Partners",
+    "reply-to fixed": putBody.message.reply2 === "partnerships@blockclubchi.org",
+    "preheader auto-set": putBody.message.preheader_text === "A Message For Block Club Readers From The Ravenswood Chamber Of Commerce",
   };
   let pass = true;
   for (const [k, v] of Object.entries(checks)) { console.log((v ? "PASS" : "FAIL"), k); if (!v) pass = false; }

@@ -108,8 +108,7 @@ exports.handler = async (event) => {
 
   const businessName = String(p.businessName || "").trim().slice(0, 120);
   const subject = String(p.subject || "").trim().slice(0, 150);
-  const contactEmail = String(p.contactEmail || "").trim().slice(0, 120);
-  if (!businessName || !subject || !contactEmail || !Array.isArray(p.blocks))
+  if (!businessName || !subject || !Array.isArray(p.blocks))
     return { statusCode: 400, headers, body: JSON.stringify({ error: "Missing required fields" }) };
 
   const st = p.styles || {};
@@ -155,11 +154,13 @@ exports.handler = async (event) => {
       .split("%%BANNER_COLOR%%").join(bannerColor)
       .split("%%BANNER_LINK%%").join(esc(bannerLink));
 
-    // 5. Update subject, preheader, and HTML
+    // 5. Update subject, sender identity, preheader, and HTML
     await ac(env, "PUT", `/messages/${messageId}`, {
       message: {
         subject,
-        preheader_text: String(p.preheader || "").trim().slice(0, 150),
+        fromname: "Block Club Partners",
+        reply2: "partnerships@blockclubchi.org",
+        preheader_text: `A Message For Block Club Readers From ${businessName}`.slice(0, 150),
         html,
       },
     });
@@ -169,7 +170,7 @@ exports.handler = async (event) => {
       body: JSON.stringify({ ok: true, campaignId: newId }),
     };
   } catch (err) {
-    console.error("Submission failed:", err.message, "| advertiser:", businessName, contactEmail);
+    console.error("Submission failed:", err.message, "| advertiser:", businessName);
     return { statusCode: 502, headers, body: JSON.stringify({ error: err.message }) };
   }
 };
