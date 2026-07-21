@@ -100,31 +100,42 @@ const baseSubmission = {
   check("Slack 'Ready to schedule'", slackPosts.some(p => /Ready to schedule/.test(p.text)));
   check("draft no longer active in list", !(JSON.parse((await draftFn(ev("GET", null, { list: "active", staff: "STAFF" }))).body).items.some(i => i.id === idA)));
 
-  // ---- Path B: submit -> staff approve -> client revise -> staff final approve -> exported ----
+  // ---- Path B: submit -> staff approve -> CLIENT edits directly -> staff final approve -> exported ----
   const exportsBefore = acExportCount;
   r = await submit(ev("POST", { ...baseSubmission, businessName: "Malt Row Fest" }));
   const idB = JSON.parse(r.body).id;
   const tokenB = (await globalThis.__TEST_STORE.get(idB, { type: "json" })).token;
   await action(ev("POST", { id: idB, action: "staff_approve", staff: "STAFF" })); // -> client_review
 
-  // client requests revision
+  // client can load & edit their own draft directly while it's in client_review
+  check("client (token) can load own draft", JSON.parse((await draftFn(ev("GET", null, { id: idB, token: tokenB }))).body).draft.businessName === "Malt Row Fest");
+  const clientEdit = await draftFn(ev("POST", { id: idB, token: tokenB, ...baseSubmission, businessName: "Malt Row Fest", subject: "Client's own edit" }));
+  check("client (token) edit saved in client_review", clientEdit.statusCode === 200);
+  check("staff cannot edit during client_review", (await draftFn(ev("POST", { id: idB, staff: "STAFF", ...baseSubmission, businessName: "Malt Row Fest" }))).statusCode === 409);
+
+  // client submits their edits -> back to staff for final approval
   slackPosts.length = 0;
-  await action(ev("POST", { id: idB, action: "client_revise", token: tokenB })); // -> revising
-  const rv = await action(ev("POST", { id: idB, action: "submit_revision", token: tokenB, note: "Make the logo bigger" }));
-  check("revision -> staff_final", JSON.parse(rv.body).status === "staff_final");
-  check("Slack shows revision note", slackPosts.some(p => /Make the logo bigger/.test(p.text)));
-  check("no export on revision", acExportCount === exportsBefore);
+  const rv = await action(ev("POST", { id: idB, action: "client_submit_edits", token: tokenB }));
+  check("client_submit_edits -> staff_final", JSON.parse(rv.body).status === "staff_final");
+  check("Slack: client edited directly", slackPosts.some(p => /edited their draft directly/.test(p.text)));
+  check("no export yet on client edits", acExportCount === exportsBefore);
 
   // client cannot approve during staff_final
   check("client approve blocked in staff_final", (await action(ev("POST", { id: idB, action: "client_approve", token: tokenB }))).statusCode === 409);
 
-  // staff edits during staff_final are allowed
-  check("staff edit allowed in staff_final", (await draftFn(ev("POST", { id: idB, staff: "STAFF", ...baseSubmission, businessName: "Malt Row Fest", subject: "Revised subject" }))).statusCode === 200);
+  // written-note revision path still works from a fresh draft (backend compatibility)
+  const rC = JSON.parse((await submit(ev("POST", { ...baseSubmission, businessName: "Note Path Co" }))).body);
+  const tokenC = (await globalThis.__TEST_STORE.get(rC.id, { type: "json" })).token;
+  await action(ev("POST", { id: rC.id, action: "staff_approve", staff: "STAFF" }));
+  await action(ev("POST", { id: rC.id, action: "client_revise", token: tokenC }));
+  const noteRes = await action(ev("POST", { id: rC.id, action: "submit_revision", token: tokenC, note: "Bigger logo please" }));
+  check("note-path revision still -> staff_final", JSON.parse(noteRes.body).status === "staff_final");
 
-  // staff approve -> exported (final)
+  // staff approve -> exported (final) for Path B
   slackPosts.length = 0;
   a = await action(ev("POST", { id: idB, action: "staff_approve", staff: "STAFF" }));
   check("final staff approve -> exported", JSON.parse(a.body).status === "exported");
+  check("exported reflects client's own edit", globalThis.__lastPut.message.subject === "Client's own edit");
   check("second AC export happened", acExportCount === exportsBefore + 1);
   check("Slack 'Ready to schedule' (final)", slackPosts.some(p => /Ready to schedule/.test(p.text)));
 

@@ -2,9 +2,10 @@
  *
  *   action "staff_approve"  (staff): staff_review -> client_review
  *                                    staff_final  -> exported (+ AC draft)
- *   action "client_approve" (token): client_review -> exported (+ AC draft)
- *   action "client_revise"  (token): client_review -> revising
- *   action "submit_revision"(token): revising      -> staff_final (stores note)
+ *   action "client_approve"     (token): client_review -> exported (+ AC draft)
+ *   action "client_revise"      (token): client_review -> revising
+ *   action "submit_revision"    (token): revising      -> staff_final (stores note)
+ *   action "client_submit_edits"(token): client_review -> staff_final (client edited it directly)
  *
  * ActiveCampaign export happens only on the two transitions into `exported`.
  */
@@ -74,6 +75,20 @@ exports.handler = async (event) => {
         if (d.status !== "client_review") return L.json(409, { error: `Cannot revise from state ${d.status}` });
         d.status = "revising";
         await L.saveDraft(d);
+        return L.json(200, { ok: true, status: d.status });
+      }
+
+      case "client_submit_edits": {
+        if (!isToken) return L.json(403, { error: "Invalid link" });
+        if (d.status !== "client_review") return L.json(409, { error: `Cannot submit edits from state ${d.status}` });
+        d.status = "staff_final";
+        await L.saveDraft(d);
+        await L.slack(env,
+          `:pencil2: *${d.businessName}* — the client edited their draft directly. Review the changes and approve to send it to ActiveCampaign.`,
+          [
+            { label: "Review & approve", url: `${base}/review.html?id=${d.id}&role=staff`, style: "primary" },
+            { label: "Preview", url: `${base}/review.html?id=${d.id}&role=view` },
+          ]);
         return L.json(200, { ok: true, status: d.status });
       }
 

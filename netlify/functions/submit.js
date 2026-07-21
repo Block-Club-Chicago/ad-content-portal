@@ -16,8 +16,13 @@ exports.handler = async (event) => {
     return L.json(403, { error: "Invalid access code" });
 
   const clean = L.sanitizeDraftInput(p);
-  if (!clean.businessName || !clean.subject || !clean.bannerLink || !clean.blocks.length)
-    return L.json(400, { error: "Missing required fields (business name, subject, destination link, content)" });
+  const missing = [];
+  if (!clean.businessName) missing.push("business name");
+  if (!clean.subject) missing.push("subject line");
+  if (!clean.bannerLink) missing.push("a valid destination link (must start with http:// or https://)");
+  if (!clean.blocks.length) missing.push("at least one content block");
+  if (missing.length)
+    return L.json(400, { error: "Please provide: " + missing.join(", ") + "." });
 
   const now = new Date().toISOString();
   const draft = {

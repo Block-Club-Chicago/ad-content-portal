@@ -67,13 +67,14 @@
 </header>
 <div class="tabs">
   <button id="tab-new" class="active" onclick="showTab('new')">New submission</button>
-  <button id="tab-open" onclick="showTab('open')">Open a draft (staff)</button>
+  <button id="tab-open" onclick="showTab('open')">Revisions</button>
 </div>
 
 <main>
 <section>
   <div class="card" id="openPanel" style="display:none">
-    <h2>Open an active draft</h2>
+    <h2>Revise an active draft</h2>
+    <div class="note" style="margin:0 0 8px">Clients: open your draft from the personal link in your approval email — you don't need this tab. Staff: enter your code to pull up any active draft.</div>
     <label>Staff code *</label>
     <input type="text" id="staffCode" autocomplete="off" oninput="loadDraftList()">
     <label>Business name</label>
@@ -156,6 +157,7 @@ const CONFIG = {
   CLOUDINARY_UPLOAD_PRESET: "ad_portal",
   SUBMIT_URL: "/.netlify/functions/submit",
   DRAFT_URL: "/.netlify/functions/draft",
+  ACTION_URL: "/.netlify/functions/action",
   MAX_IMAGE_MB: 5
 };
 /* =================================================== */
@@ -165,6 +167,7 @@ let uid = 0;
 let logoUrl = "";
 let editId = null;        // set when editing an existing draft
 let editAuth = null;      // { staff } or { token }
+let editStatus = null;    // status of the draft being edited
 
 const DEFAULTS = {
   image:   () => ({ url:"", linkUrl:"" }),
@@ -299,6 +302,23 @@ function currentDraft(){
   };
 }
 
+/* Add https:// if a link was typed without a scheme (e.g. "example.com"). */
+function normUrl(u){ u=(u||"").trim(); if(!u) return ""; return /^https?:\/\//i.test(u) ? u : "https://"+u; }
+
+/* Normalized copy for submitting/saving — links get a scheme so the server accepts them. */
+function payloadDraft(){
+  const d = currentDraft();
+  d.bannerLink = normUrl(d.bannerLink);
+  d.blocks = (d.blocks||[]).map(b=>{
+    const nb = { type:b.type, data:{ ...b.data } };
+    if(nb.type==="image" && nb.data.linkUrl) nb.data.linkUrl = normUrl(nb.data.linkUrl);
+    if(nb.type==="button" && nb.data.url) nb.data.url = normUrl(nb.data.url);
+    if(nb.type==="links" && Array.isArray(nb.data.links)) nb.data.links = nb.data.links.map(l=>({ label:l.label, url:normUrl(l.url) }));
+    return nb;
+  });
+  return d;
+}
+
 function renderPreview(){
   Builder.renderPreviewInto(document.getElementById("preview"), currentDraft());
 }
@@ -347,7 +367,7 @@ async function loadDraftIntoForm(id, auth){
   const j = await r.json().catch(()=>({}));
   if(!r.ok){ alert("Couldn't open draft: "+(j.error||r.status)); return; }
   const d = j.draft;
-  editId = id; editAuth = auth;
+  editId = id; editAuth = auth; editStatus = d.status;
   document.getElementById("businessName").value = d.businessName||"";
   document.getElementById("subject").value = d.subject||"";
   document.getElementById("bannerLink").value = d.bannerLink||"";
@@ -358,9 +378,15 @@ async function loadDraftIntoForm(id, auth){
   blocks = (d.blocks||[]).map(b=>({ id:"b"+(++uid), type:b.type, data:b.data }));
   // switch UI into edit mode
   document.getElementById("accessCodeWrap").style.display="none";
+  const clientSelf = auth.token && d.status==="client_review";
   const banner = document.getElementById("editingBanner");
-  banner.style.display=""; banner.innerHTML = `Editing draft for <b>${esc(d.businessName)}</b> (status: ${esc(d.status)}). Changes are saved back to this draft — not sent anywhere.` + (d.revisionNote?`<br>Client's requested changes: <i>${esc(d.revisionNote)}</i>`:"");
-  document.getElementById("submitBtn").textContent="Save changes";
+  banner.style.display="";
+  if(clientSelf){
+    banner.innerHTML = `You're editing your ad for <b>${esc(d.businessName)}</b>. Make your changes, then click <b>Save &amp; send for approval</b> — your revisions go to the Block Club team for a final check before scheduling.`;
+  }else{
+    banner.innerHTML = `Editing draft for <b>${esc(d.businessName)}</b> (status: ${esc(d.status)}). Changes are saved back to this draft — not sent anywhere.` + (d.revisionNote?`<br>Client's requested changes: <i>${esc(d.revisionNote)}</i>`:"");
+  }
+  document.getElementById("submitBtn").textContent = clientSelf ? "Save & send for approval" : "Save changes";
   render();
 }
 
@@ -377,22 +403,40 @@ async function submitForm(){
     msg.className="msg err"; msg.textContent="Add at least one content block (image, headline, or text)."; return;
   }
   const btn = document.getElementById("submitBtn");
+  const clientSelfRevision = editId && editAuth && editAuth.token && editStatus === "client_review";
   btn.disabled=true; btn.textContent = editId ? "Saving…" : "Submitting…";
   try{
     let r;
     if(editId){
       r = await fetch(CONFIG.DRAFT_URL,{
         method:"POST", headers:{"Content-Type":"application/json"},
-        body: JSON.stringify({ id: editId, ...editAuth, ...currentDraft() })
+        body: JSON.stringify({ id: editId, ...editAuth, ...payloadDraft() })
       });
     }else{
       r = await fetch(CONFIG.SUBMIT_URL,{
         method:"POST", headers:{"Content-Type":"application/json"},
-        body: JSON.stringify({ accessCode: document.getElementById("accessCode").value.trim(), ...currentDraft() })
+        body: JSON.stringify({ accessCode: document.getElementById("accessCode").value.trim(), ...payloadDraft() })
       });
     }
-    const j = await r.json().catch(()=>({}));
+    let j = await r.json().catch(()=>({}));
     if(!r.ok) throw new Error(j.error||("Server error "+r.status));
+
+    // When a client edits their own draft (from their approval link), saving
+    // also sends it back to Block Club staff for final approval.
+    if(clientSelfRevision){
+      const r2 = await fetch(CONFIG.ACTION_URL,{
+        method:"POST", headers:{"Content-Type":"application/json"},
+        body: JSON.stringify({ id: editId, action:"client_submit_edits", token: editAuth.token })
+      });
+      const j2 = await r2.json().catch(()=>({}));
+      if(!r2.ok) throw new Error(j2.error||("Server error "+r2.status));
+      editStatus = "staff_final";
+      msg.className="msg ok";
+      msg.textContent="Your revisions have been sent to Block Club for final approval. Thank you!";
+      btn.textContent="Sent ✓";
+      return;
+    }
+
     msg.className="msg ok";
     if(editId){
       msg.textContent="Changes saved. Return to the review page to approve when ready.";
@@ -403,7 +447,7 @@ async function submitForm(){
     }
   }catch(err){
     msg.className="msg err"; msg.textContent=(editId?"Save":"Submission")+" failed: "+err.message;
-    btn.disabled=false; btn.textContent = editId ? "Save changes" : "Submit for review";
+    btn.disabled=false; btn.textContent = editId ? (clientSelfRevision?"Save & send for approval":"Save changes") : "Submit for review";
   }
 }
 

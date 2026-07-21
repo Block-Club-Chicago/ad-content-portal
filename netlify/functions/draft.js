@@ -10,7 +10,10 @@
  */
 const L = require("./lib");
 
-const EDITABLE_STATES = ["staff_review", "staff_final"];
+// Which states each role may save edits in:
+//  - staff edit during their review windows
+//  - a client (token holder) edits their own draft while it's with them for approval
+const EDITABLE_BY = { staff: ["staff_review", "staff_final"], token: ["client_review"] };
 
 function authOK(env, d, q) {
   if (q.staff && env.STAFF_CODE && q.staff === env.STAFF_CODE) return "staff";
@@ -51,8 +54,9 @@ exports.handler = async (event) => {
     let p; try { p = JSON.parse(event.body || "{}"); } catch { return L.json(400, { error: "Invalid JSON" }); }
     const d = await L.loadDraft(p.id);
     if (!d) return L.json(404, { error: "Draft not found" });
-    if (!authOK(env, d, p)) return L.json(403, { error: "Not authorized to edit" });
-    if (!EDITABLE_STATES.includes(d.status))
+    const role = authOK(env, d, p);
+    if (!role) return L.json(403, { error: "Not authorized to edit" });
+    if (!(EDITABLE_BY[role] || []).includes(d.status))
       return L.json(409, { error: `Draft can't be edited in its current state (${d.status})` });
 
     const clean = L.sanitizeDraftInput(p);

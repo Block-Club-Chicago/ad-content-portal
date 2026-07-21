@@ -128,14 +128,11 @@ function renderActions(){
   if(role==="client"){
     wrap.style.display="";
     if(st==="client_review"){
+      const editLink = `/index.html?edit=${encodeURIComponent(id)}&token=${encodeURIComponent(token)}`;
       body.innerHTML = `
         <button class="btn primary" id="ca" onclick="clientApprove()">Approve — looks great</button>
-        <button class="btn warn" onclick="showRevise()">Request changes</button>
-        <div id="reviseBox" style="display:none">
-          <label>What would you like changed?</label>
-          <textarea id="revText" placeholder="Describe the changes you'd like…"></textarea>
-          <button class="btn warn" id="rv" onclick="clientRevise()">Send change request</button>
-        </div>`;
+        <a class="btn warn" href="${editLink}">Make revisions myself</a>
+        <div class="note">“Make revisions” opens your ad in the editor. When you save, your changes go to the Block Club team for a final check before scheduling.</div>`;
     }else if(st==="exported"){
       body.innerHTML = `<div class="note">This ad has been approved and sent to ActiveCampaign. Nothing further to do here.</div>`;
     }else{
@@ -159,18 +156,6 @@ async function clientApprove(){
   const j = await doAction("client_approve", {});
   if(j){ showMsg("ok","Approved! Your ad is being finalized for scheduling. Thank you."); await load(); }
   else document.getElementById("ca").disabled=false;
-}
-function showRevise(){ document.getElementById("reviseBox").style.display=""; }
-async function clientRevise(){
-  const note = document.getElementById("revText").value.trim();
-  if(!note){ showMsg("err","Please describe the changes you'd like."); return; }
-  document.getElementById("rv").disabled=true;
-  // move to revising, then attach the note
-  const a = await doAction("client_revise", {});
-  if(!a){ document.getElementById("rv").disabled=false; return; }
-  const b = await doAction("submit_revision", { note });
-  if(b){ showMsg("ok","Thanks — your change request has been sent to the Block Club team."); await load(); }
-  else document.getElementById("rv").disabled=false;
 }
 
 if(!id){ document.getElementById("sub").textContent="Missing draft id."; }
