@@ -22,6 +22,15 @@ function authOK(env, d, q) {
 }
 
 exports.handler = async (event) => {
+  try {
+    return await route(event);
+  } catch (err) {
+    console.error("draft function error:", err.message);
+    return L.json(500, { error: err.message });
+  }
+};
+
+async function route(event) {
   const env = process.env;
   const q = event.queryStringParameters || {};
 

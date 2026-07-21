@@ -33,18 +33,29 @@ exports.handler = async (event) => {
     createdAt: now,
     ...clean,
   };
-  await L.saveDraft(draft);
 
-  const base = L.baseUrl(event);
-  const sendDate = await L.lookupSendDate(env, draft.businessName);
-  const dateLine = sendDate ? `\n:calendar: Scheduled send: *${sendDate}*` : "";
-  await L.slack(env,
-    `:inbox_tray: *Content draft received for ${draft.businessName}.*${dateLine}\nReview it, then approve or edit before anything goes to ActiveCampaign.`,
-    [
-      { label: "Review & approve", url: `${base}/review.html?id=${draft.id}&role=staff`, style: "primary" },
-      { label: "Edit draft", url: `${base}/index.html?edit=${draft.id}` },
-      { label: "Preview", url: `${base}/review.html?id=${draft.id}&role=view` },
-    ]);
+  try {
+    await L.saveDraft(draft);
+  } catch (err) {
+    console.error("saveDraft failed:", err.message);
+    return L.json(500, { error: "Couldn't save the draft (storage): " + err.message });
+  }
+
+  // Slack + sheet lookup are best-effort; never fail the submission on them.
+  try {
+    const base = L.baseUrl(event);
+    const sendDate = await L.lookupSendDate(env, draft.businessName);
+    const dateLine = sendDate ? `\n:calendar: Scheduled send: *${sendDate}*` : "";
+    await L.slack(env,
+      `:inbox_tray: *Content draft received for ${draft.businessName}.*${dateLine}\nReview it, then approve or edit before anything goes to ActiveCampaign.`,
+      [
+        { label: "Review & approve", url: `${base}/review.html?id=${draft.id}&role=staff`, style: "primary" },
+        { label: "Edit draft", url: `${base}/index.html?edit=${draft.id}` },
+        { label: "Preview", url: `${base}/review.html?id=${draft.id}&role=view` },
+      ]);
+  } catch (err) {
+    console.error("Slack notify failed (submission still saved):", err.message);
+  }
 
   return L.json(200, { ok: true, id: draft.id });
 };

@@ -47,8 +47,11 @@ function baseUrl(event) {
 /* ---------- storage (Netlify Blobs, with in-memory test hook) ---------- */
 function store() {
   if (globalThis.__TEST_STORE) return globalThis.__TEST_STORE;      // tests inject a Map-backed fake
-  const { getStore } = require("@netlify/blobs");
-  return getStore("adDrafts");
+  let getStore;
+  try { ({ getStore } = require("@netlify/blobs")); }
+  catch (e) { throw new Error("Netlify Blobs package not installed — the site needs a fresh build (npm install). " + e.message); }
+  try { return getStore({ name: "adDrafts", consistency: "strong" }); }
+  catch (e) { throw new Error("Netlify Blobs not configured for this site. " + e.message); }
 }
 async function saveDraft(d) {
   d.updatedAt = new Date().toISOString();
