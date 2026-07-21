@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Draft Review — Ad Content Portal</title>
+<style>
+  :root{ --ink:#1a1a2e; --muted:#6b7280; --line:#e5e7eb; --bg:#f6f7f9; --brand:#0f6b4f; --brand-dark:#0b543e; --danger:#b91c1c; --warn:#b45309; }
+  *{box-sizing:border-box}
+  body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;background:var(--bg);color:var(--ink)}
+  header.site{background:#fff;border-bottom:1px solid var(--line);padding:18px 24px}
+  header.site h1{margin:0;font-size:19px}
+  header.site p{margin:4px 0 0;color:var(--muted);font-size:14px}
+  main{display:grid;grid-template-columns:320px 1fr;gap:24px;padding:24px;max-width:1200px;margin:0 auto}
+  @media(max-width:820px){main{grid-template-columns:1fr}}
+  .card{background:#fff;border:1px solid var(--line);border-radius:10px;padding:18px;margin-bottom:16px}
+  .card h2{margin:0 0 10px;font-size:13px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted)}
+  .status{display:inline-block;padding:3px 10px;border-radius:99px;font-size:12px;font-weight:600;background:#eef2ff;color:#3730a3}
+  label{display:block;font-size:13px;font-weight:600;margin:10px 0 4px}
+  input[type=text],textarea{width:100%;padding:9px 10px;border:1px solid var(--line);border-radius:6px;font-size:14px;font-family:inherit}
+  textarea{min-height:120px;resize:vertical}
+  .btn{display:block;width:100%;padding:12px;border:none;border-radius:8px;font-size:15px;font-weight:600;cursor:pointer;margin-top:10px;text-align:center;text-decoration:none}
+  .btn.primary{background:var(--brand);color:#fff}
+  .btn.primary:hover{background:var(--brand-dark)}
+  .btn.secondary{background:#fff;color:var(--ink);border:1px solid var(--line)}
+  .btn.secondary:hover{background:#f9fafb}
+  .btn.warn{background:#fff7ed;color:var(--warn);border:1px solid #fed7aa}
+  .btn:disabled{opacity:.5;cursor:default}
+  .preview-frame{background:#fff;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+  .preview-frame iframe{width:100%;height:78vh;border:none;display:block}
+  .note{font-size:12px;color:var(--muted);margin-top:8px}
+  .msg{padding:12px;border-radius:8px;font-size:14px;margin-top:12px;display:none}
+  .msg.ok{display:block;background:#ecfdf5;color:#065f46;border:1px solid #a7f3d0}
+  .msg.err{display:block;background:#fef2f2;color:#991b1b;border:1px solid #fecaca}
+  .revnote{background:#fffbeb;border:1px solid #fde68a;color:#92400e;border-radius:8px;padding:10px 12px;font-size:13px;margin-top:10px}
+</style>
+</head>
+<body>
+<header class="site">
+  <h1>Draft Review</h1>
+  <p id="sub">Loading…</p>
+</header>
+<main>
+  <section>
+    <div class="card">
+      <h2>Draft</h2>
+      <div><b id="biz">—</b></div>
+      <div class="note">Status: <span class="status" id="status">—</span></div>
+      <div id="revnoteWrap"></div>
+    </div>
+    <div class="card" id="actions" style="display:none">
+      <h2 id="actionsTitle">Actions</h2>
+      <div id="actionsBody"></div>
+      <div class="msg" id="msg"></div>
+    </div>
+  </section>
+  <section>
+    <div class="preview-frame"><iframe id="preview" title="Email preview"></iframe></div>
+  </section>
+</main>
+
+<script src="builder.js"></script>
+<script>
+const DRAFT_URL="/.netlify/functions/draft", ACTION_URL="/.netlify/functions/action";
+const q = new URLSearchParams(location.search);
+const id = q.get("id"), role = q.get("role")||"view", token = q.get("token")||"";
+let staffCode = "";
+let draft = null;
+
+function esc(s){ return (s||"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;"); }
+function showMsg(kind, text){ const m=document.getElementById("msg"); m.className="msg "+kind; m.textContent=text; }
+
+async function load(){
+  let qs = `id=${encodeURIComponent(id)}`;
+  if(role==="client") qs += `&token=${encodeURIComponent(token)}`;
+  else if(role==="staff") qs += staffCode ? `&staff=${encodeURIComponent(staffCode)}` : "&role=view";
+  else qs += "&role=view";
+  const r = await fetch(`${DRAFT_URL}?${qs}`);
+  const j = await r.json().catch(()=>({}));
+  if(!r.ok){ document.getElementById("sub").textContent = j.error||("Error "+r.status); return; }
+  draft = j.draft;
+  document.getElementById("biz").textContent = draft.businessName;
+  document.getElementById("status").textContent = draft.status;
+  document.getElementById("sub").textContent = ({
+    staff:"Internal staff review — approve to advance, or edit the draft.",
+    client:"Please review your ad and approve, or request changes.",
+    view:"Read-only preview."
+  })[role] || "Preview";
+  if(draft.revisionNote)
+    document.getElementById("revnoteWrap").innerHTML = `<div class="revnote"><b>Client's requested changes:</b><br>${esc(draft.revisionNote)}</div>`;
+  Builder.renderPreviewInto(document.getElementById("preview"), draft);
+  renderActions();
+}
+
+async function doAction(action, extra){
+  const body = { id, action, ...extra };
+  if(role==="client") body.token = token; else if(staffCode) body.staff = staffCode;
+  const r = await fetch(ACTION_URL,{ method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify(body) });
+  const j = await r.json().catch(()=>({}));
+  if(!r.ok){ showMsg("err", j.error||("Error "+r.status)); return null; }
+  return j;
+}
+
+function renderActions(){
+  const wrap = document.getElementById("actions");
+  const body = document.getElementById("actionsBody");
+  const st = draft.status;
+
+  if(role==="staff"){
+    wrap.style.display="";
+    if(!staffCode){
+      body.innerHTML = `<label>Staff code</label><input type="text" id="sc" autocomplete="off">
+        <button class="btn primary" onclick="unlockStaff()">Unlock</button>`;
+      return;
+    }
+    if(st==="staff_review" || st==="staff_final"){
+      const approveLabel = st==="staff_final" ? "Approve & send to ActiveCampaign" : "Approve → send for client approval";
+      body.innerHTML = `
+        <a class="btn secondary" href="/index.html?edit=${encodeURIComponent(id)}">Edit this draft</a>
+        <button class="btn primary" id="ap" onclick="staffApprove()">${approveLabel}</button>
+        <div class="note">${st==="staff_final"?"This is the final step — approving creates the sendable draft in ActiveCampaign.":"Approving notifies the ad rep to get client sign-off. Nothing is sent to ActiveCampaign yet."}</div>`;
+    }else{
+      body.innerHTML = `<div class="note">This draft is in “${esc(st)}” and has no staff action right now.</div>`;
+    }
+    return;
+  }
+
+  if(role==="client"){
+    wrap.style.display="";
+    if(st==="client_review"){
+      body.innerHTML = `
+        <button class="btn primary" id="ca" onclick="clientApprove()">Approve — looks great</button>
+        <button class="btn warn" onclick="showRevise()">Request changes</button>
+        <div id="reviseBox" style="display:none">
+          <label>What would you like changed?</label>
+          <textarea id="revText" placeholder="Describe the changes you'd like…"></textarea>
+          <button class="btn warn" id="rv" onclick="clientRevise()">Send change request</button>
+        </div>`;
+    }else if(st==="exported"){
+      body.innerHTML = `<div class="note">This ad has been approved and sent to ActiveCampaign. Nothing further to do here.</div>`;
+    }else{
+      body.innerHTML = `<div class="note">This draft is currently with Block Club staff (status: ${esc(st)}). You'll get a link when it's ready for your approval.</div>`;
+    }
+    return;
+  }
+  wrap.style.display="none"; // view
+}
+
+function unlockStaff(){ staffCode = document.getElementById("sc").value.trim(); if(staffCode) load(); }
+
+async function staffApprove(){
+  document.getElementById("ap").disabled=true;
+  const j = await doAction("staff_approve", {});
+  if(j){ showMsg("ok", j.status==="exported" ? `Approved and exported to ActiveCampaign (campaign ${j.campaignId}).` : "Approved — ad rep notified for client approval."); await load(); }
+  else document.getElementById("ap").disabled=false;
+}
+async function clientApprove(){
+  document.getElementById("ca").disabled=true;
+  const j = await doAction("client_approve", {});
+  if(j){ showMsg("ok","Approved! Your ad is being finalized for scheduling. Thank you."); await load(); }
+  else document.getElementById("ca").disabled=false;
+}
+function showRevise(){ document.getElementById("reviseBox").style.display=""; }
+async function clientRevise(){
+  const note = document.getElementById("revText").value.trim();
+  if(!note){ showMsg("err","Please describe the changes you'd like."); return; }
+  document.getElementById("rv").disabled=true;
+  // move to revising, then attach the note
+  const a = await doAction("client_revise", {});
+  if(!a){ document.getElementById("rv").disabled=false; return; }
+  const b = await doAction("submit_revision", { note });
+  if(b){ showMsg("ok","Thanks — your change request has been sent to the Block Club team."); await load(); }
+  else document.getElementById("rv").disabled=false;
+}
+
+if(!id){ document.getElementById("sub").textContent="Missing draft id."; }
+else load();
+</script>
+</body>
+</html>

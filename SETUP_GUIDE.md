@@ -27,6 +27,21 @@ Save the whole `ad-content-portal` folder somewhere memorable, e.g.
    (`.../campaign/123/...` → `123`).
 6. Settings (gear) → Developer → copy the API **URL** and **Key**.
 
+## Phase 1.5 — Slack (approval notifications)
+
+1. In Slack, create (or pick) the channel where reviews should post, e.g.
+   `#ad-approvals`.
+2. Go to `api.slack.com/apps` → **Create New App** → **From scratch** → name it
+   "Ad Portal", pick your workspace.
+3. In the app, open **Incoming Webhooks** → toggle **On** → **Add New Webhook to
+   Workspace** → choose your channel → **Allow**.
+4. Copy the **Webhook URL** (looks like `https://hooks.slack.com/services/...`).
+   You'll paste it into Netlify as `SLACK_WEBHOOK_URL` in Phase 4.
+
+(Optional send-date lookup: in Google Sheets, File → Share → **Publish to web** →
+choose the tab → **CSV** → copy that link for `GOOGLE_SHEET_CSV_URL`. The first
+Slack notice will include the send date when the business name matches a row.)
+
 ## Phase 2 — Cloudinary (image hosting)
 
 1. Free account at cloudinary.com. Note your **Cloud name** from the Dashboard.
@@ -75,18 +90,37 @@ Save the whole `ad-content-portal` folder somewhere memorable, e.g.
    | `AC_BASE_URL` | e.g. `https://youraccount.api-us1.com` (no trailing slash) |
    | `AC_API_KEY` | ActiveCampaign API key |
    | `AC_MASTER_CAMPAIGN_ID` | campaign ID from Phase 1 |
-   | `CLIENT_ACCESS_CODE` | any code you invent; give to advertisers |
+   | `CLIENT_ACCESS_CODE` | code advertisers use to submit |
+   | `STAFF_CODE` | code staff use to edit/approve (keep internal) |
+   | `SLACK_WEBHOOK_URL` | webhook from Phase 1.5 |
+   | `GOOGLE_SHEET_CSV_URL` | optional published-CSV link |
+
+   **Important:** this build uses **git-based deploy** (not drag-and-drop) so
+   Netlify runs `npm install` and picks up Netlify Blobs + the functions. Deploy
+   by pushing to GitHub (Option A). Blobs storage turns on automatically — no
+   extra setup.
 
 4. Deploys → Trigger deploy → Deploy site (env vars need a redeploy).
 5. Optional: Domain management → change site name for a friendlier URL.
 
-## Phase 5 — Test
+## Phase 5 — Test the full workflow
 
-1. Open the site, submit a dummy ad with your access code.
-2. ActiveCampaign → Campaigns → open `AD: <business> (<date>)` →
+1. Open the site, submit a dummy ad with the access code.
+2. Check your Slack channel for **"Content draft received."** Click **Review &
+   approve**, enter the staff code, and either **Edit** or **Approve**.
+3. After staff approval, Slack posts **"ready for client approval"** with a
+   client link. Open it (that's the advertiser's view) and click **Approve** —
+   or **Request changes**, type a note, and watch the revision flow post back to
+   Slack for a staff **Edit & approve**.
+4. On final approval, Slack posts **"Ready to schedule"** and the draft appears
+   in ActiveCampaign → Campaigns as `AD: <business> (<date>)`. Open it →
    **Test & Preview** (don't open the copy in the visual editor).
-3. Errors on submit name the cause: bad access code, missing template markers,
-   wrong campaign ID, missing env var.
+5. Errors surface on-screen with the cause: bad code, missing template markers,
+   wrong campaign ID, or a missing env var.
+
+Note: `AD_CONTENT_START/END` markers and the `%%CLIENT_NAME%%` /
+`%%BANNER_COLOR%%` / `%%BANNER_LINK%%` tokens must remain in the master template
+(Phase 1) — the export fills them in.
 
 ## Updating later
 

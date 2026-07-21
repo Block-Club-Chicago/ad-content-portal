@@ -54,6 +54,10 @@
   .linkrow{display:flex;gap:6px;margin-bottom:6px}
   .linkrow input{flex:1}
   .linkrow button{border:none;background:none;color:var(--muted);cursor:pointer}
+  .tabs{display:flex;gap:4px;padding:0 24px;background:#fff;border-bottom:1px solid var(--line)}
+  .tabs button{border:none;background:none;padding:12px 16px;font-size:14px;font-weight:600;color:var(--muted);cursor:pointer;border-bottom:2px solid transparent;margin-bottom:-1px}
+  .tabs button.active{color:var(--brand);border-bottom-color:var(--brand)}
+  .editing-banner{background:#fffbe6;border:1px solid #fde68a;color:#92400e;border-radius:8px;padding:10px 12px;font-size:13px;margin-bottom:14px}
 </style>
 </head>
 <body>
@@ -61,18 +65,37 @@
   <h1>Ad Content Portal</h1>
   <p>Submit the images, links, and text for your sponsored email. You'll see a live preview on the right.</p>
 </header>
+<div class="tabs">
+  <button id="tab-new" class="active" onclick="showTab('new')">New submission</button>
+  <button id="tab-open" onclick="showTab('open')">Open a draft (staff)</button>
+</div>
 
 <main>
 <section>
+  <div class="card" id="openPanel" style="display:none">
+    <h2>Open an active draft</h2>
+    <label>Staff code *</label>
+    <input type="text" id="staffCode" autocomplete="off" oninput="loadDraftList()">
+    <label>Business name</label>
+    <input type="text" id="draftPicker" list="draftList" placeholder="Start typing…" autocomplete="off">
+    <datalist id="draftList"></datalist>
+    <button class="submit-btn" type="button" style="margin-top:12px" onclick="openPickedDraft()">Open for editing</button>
+    <div class="note" id="openMsg"></div>
+  </div>
+
   <form id="adForm" onsubmit="return false">
+
+    <div class="editing-banner" id="editingBanner" style="display:none"></div>
 
     <div class="card">
       <h2>Your info</h2>
       <label>Business Name *</label>
       <input type="text" id="businessName" required maxlength="120">
-      <label>Access code *</label>
-      <input type="text" id="accessCode" required autocomplete="off">
-      <div class="note">Provided by Block Club with your insertion order.</div>
+      <div id="accessCodeWrap">
+        <label>Access code *</label>
+        <input type="text" id="accessCode" required autocomplete="off">
+        <div class="note">Provided by Block Club with your insertion order.</div>
+      </div>
     </div>
 
     <div class="card">
@@ -124,6 +147,7 @@
 </section>
 </main>
 
+<script src="builder.js"></script>
 <script>
 /* ====== CONFIG — edit these before deploying ====== */
 const CONFIG = {
@@ -131,6 +155,7 @@ const CONFIG = {
   CLOUDINARY_CLOUD_NAME: "hfxnepxn",
   CLOUDINARY_UPLOAD_PRESET: "ad_portal",
   SUBMIT_URL: "/.netlify/functions/submit",
+  DRAFT_URL: "/.netlify/functions/draft",
   MAX_IMAGE_MB: 5
 };
 /* =================================================== */
@@ -138,6 +163,8 @@ const CONFIG = {
 let blocks = [];
 let uid = 0;
 let logoUrl = "";
+let editId = null;        // set when editing an existing draft
+let editAuth = null;      // { staff } or { token }
 
 const DEFAULTS = {
   image:   () => ({ url:"", linkUrl:"" }),
@@ -250,18 +277,6 @@ function pickLogo(){
   }, document.getElementById("drop-logo")));
 }
 
-/* Fixed Block Club styling — only the accent color is client-adjustable. */
-function styles(){
-  return {
-    fontFamily: "helvetica, 'helvetica neue', arial, verdana, sans-serif",
-    headlineSize: "28",
-    bgColor: "#ffffff",
-    textColor: "#000000",
-    accent: document.getElementById("accentColor").value,
-    buttonTextColor: "#ffffff"
-  };
-}
-
 /* Keep hex text field and color swatch in sync (hex is the primary input). */
 (function(){
   const hex = document.getElementById("accentHex"), sw = document.getElementById("accentColor");
@@ -272,75 +287,87 @@ function styles(){
   sw.addEventListener("input", ()=>{ hex.value = sw.value.toUpperCase(); renderPreview(); });
 })();
 
-/* Build the ad block HTML (email-safe tables, matched to Block Club's
-   production ad emails). Mirrored server-side in submit.js — keep in sync.
-   `primary` = destination link fallback; `logo` = optional logo URL. */
-function buildAdHtml(blocks, s, primary, logo){
-  const F = s.fontFamily;
-  const logoRow = logo ? `<tr><td align="center" style="Margin:0;padding:15px 20px 10px;font-size:0px;"><a target="_blank" href="${esc(primary)}"><img src="${esc(logo)}" alt="" width="180" style="display:block;border:0;outline:none;max-width:180px;height:auto;"></a></td></tr>` : "";
-  const rows = blocks.map(b=>{
-    const d=b.data;
-    if(b.type==="image" && d.url){
-      const link = d.linkUrl || primary;
-      const img = `<img class="adapt-img" src="${esc(d.url)}" alt="" width="550" style="display:block;width:100%;max-width:550px;height:auto;border:0;outline:none;">`;
-      return `<tr><td align="center" style="padding:10px 0;Margin:0;font-size:0px;">${link?`<a target="_blank" href="${esc(link)}">${img}</a>`:img}</td></tr>`;
-    }
-    if(b.type==="headline" && d.text)
-      return `<tr><td align="center" style="Margin:0;padding:10px 20px;"><h1 style="Margin:0;line-height:1.3;mso-line-height-rule:exactly;font-family:${F};font-size:${s.headlineSize}px;font-weight:bold;color:${s.textColor};">${esc(d.text)}</h1></td></tr>`;
-    if(b.type==="text" && d.text){
-      const paras = d.text.split(/\n\s*\n/).map(p=>
-        `<p style="Margin:0;mso-line-height-rule:exactly;font-family:${F};line-height:24px;color:${s.textColor};font-size:16px;">${esc(p).replace(/\n/g,"<br>")}</p>`
-      ).join(`<p style="Margin:0;line-height:24px;font-size:16px;"><br></p>`);
-      return `<tr><td align="left" style="padding:20px;Margin:0;">${paras}</td></tr>`;
-    }
-    if(b.type==="button" && d.text){
-      const link = d.url || primary;
-      if(!link) return "";
-      return `<tr><td align="center" style="Margin:0;padding:10px 20px 20px;"><span style="border-width:0px;background:${s.accent};display:inline-block;border-radius:3px;"><a href="${esc(link)}" target="_blank" style="text-decoration:none;mso-line-height-rule:exactly;color:${s.buttonTextColor};font-size:18px;display:inline-block;background:${s.accent};border-radius:3px;font-family:${F};font-weight:bold;line-height:22px;text-align:center;padding:10px 15px;">${esc(d.text)}</a></span></td></tr>`;
-    }
-    if(b.type==="links"){
-      const ls = d.links.filter(l=>l.url);
-      if(!ls.length) return "";
-      return `<tr><td align="left" style="padding:10px 20px;Margin:0;">${ls.map(l=>`<p style="Margin:0;line-height:24px;font-size:16px;"><a href="${esc(l.url)}" target="_blank" style="font-family:${F};color:${s.accent};font-size:16px;">${esc(l.label||l.url)}</a></p>`).join("")}</td></tr>`;
-    }
-    return "";
-  }).join("");
-  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background-color:${s.bgColor};">${logoRow}${rows}</table>`;
+/* current form state as a draft object (for the shared preview builder) */
+function currentDraft(){
+  return {
+    businessName: document.getElementById("businessName").value.trim(),
+    subject: document.getElementById("subject").value.trim(),
+    accentColor: document.getElementById("accentColor").value,
+    bannerLink: document.getElementById("bannerLink").value.trim(),
+    logoUrl,
+    blocks
+  };
 }
 
 function renderPreview(){
-  const s = styles();
-  const bizName = document.getElementById("businessName").value.trim() || "[Your Business]";
-  const primary = document.getElementById("bannerLink").value.trim();
-  const bannerColor = s.accent;
-  const font = "helvetica,'helvetica neue',arial,verdana,sans-serif";
-  const doc = document.getElementById("preview").contentDocument;
-  doc.open();
-  doc.write(`<body style="margin:0;background:#eeeeee;padding:12px 10px;">
-    <div style="max-width:550px;margin:0 auto 8px;font:12px/1.4 Arial;color:#666;">
-      <b>From:</b> Block Club Partners &lt;partnerships@blockclubchi.org&gt;<br>
-      <b>Subject:</b> ${esc(document.getElementById("subject").value)||"<i>(subject line)</i>"}<br>
-      <b>Preview text:</b> A Message For Block Club Readers From ${esc(bizName)}
-    </div>
-    <div style="max-width:550px;margin:0 auto;">
-      <div style="text-align:center;padding:12px 20px;font-family:${font};font-size:12px;"><u>View In Browser</u></div>
-      <img src="https://content.app-us1.com/Wjwe8/2023/11/20/cea72ffe-3a57-457a-8648-db4ba7fb2ed3.png?id=26186239" alt="Block Club Chicago" style="display:block;width:100%;background:#fff;">
-      <div style="background:#fff;padding:0 30px;">
-        <div style="background:${bannerColor};color:#fff;text-align:center;padding:10px 5px;font-family:${font};font-size:16px;font-weight:bold;line-height:19px;">A Message For Block Club Readers From ${esc(bizName)}</div>
-      </div>
-      <div style="border-bottom:8px solid #000;background:#fff;">${buildAdHtml(blocks, s, primary, logoUrl)}</div>
-      <div style="padding:20px;"><div style="background:#6c6b6b;color:#fff;padding:20px;font-family:${font};font-size:14px;line-height:1.5;"><em>This message was sent on behalf of our advertising partners…</em></div></div>
-    </div></body>`);
-  doc.close();
+  Builder.renderPreviewInto(document.getElementById("preview"), currentDraft());
 }
 
 ["subject","businessName","bannerLink"]
   .forEach(id=>document.getElementById(id).addEventListener("input", renderPreview));
 
+/* ---------- tabs ---------- */
+function showTab(which){
+  document.getElementById("tab-new").classList.toggle("active", which==="new");
+  document.getElementById("tab-open").classList.toggle("active", which==="open");
+  document.getElementById("openPanel").style.display = which==="open" ? "" : "none";
+  document.getElementById("adForm").style.display = which==="open" ? "none" : "";
+}
+
+/* ---------- staff: list + open active drafts ---------- */
+let listTimer=null;
+function loadDraftList(){
+  clearTimeout(listTimer);
+  const code = document.getElementById("staffCode").value.trim();
+  if(!code) return;
+  listTimer = setTimeout(async ()=>{
+    try{
+      const r = await fetch(`${CONFIG.DRAFT_URL}?list=active&staff=${encodeURIComponent(code)}`);
+      if(!r.ok) return;
+      const j = await r.json();
+      const dl = document.getElementById("draftList");
+      dl.innerHTML = (j.items||[]).map(it=>`<option value="${esc(it.businessName)}" data-id="${it.id}">${esc(it.status)}</option>`).join("");
+    }catch(e){}
+  }, 300);
+}
+async function openPickedDraft(){
+  const code = document.getElementById("staffCode").value.trim();
+  const name = document.getElementById("draftPicker").value.trim();
+  const opt = [...document.getElementById("draftList").options].find(o=>o.value===name);
+  const msg = document.getElementById("openMsg");
+  if(!opt){ msg.textContent="Pick a business name from the list."; return; }
+  await loadDraftIntoForm(opt.dataset.id, { staff: code });
+  showTab("new");
+}
+
+/* ---------- load a draft into the editor (edit mode) ---------- */
+async function loadDraftIntoForm(id, auth){
+  const qs = auth.staff ? `staff=${encodeURIComponent(auth.staff)}` : `token=${encodeURIComponent(auth.token)}`;
+  const r = await fetch(`${CONFIG.DRAFT_URL}?id=${encodeURIComponent(id)}&${qs}`);
+  const j = await r.json().catch(()=>({}));
+  if(!r.ok){ alert("Couldn't open draft: "+(j.error||r.status)); return; }
+  const d = j.draft;
+  editId = id; editAuth = auth;
+  document.getElementById("businessName").value = d.businessName||"";
+  document.getElementById("subject").value = d.subject||"";
+  document.getElementById("bannerLink").value = d.bannerLink||"";
+  document.getElementById("accentColor").value = d.accentColor||"#e94c21";
+  document.getElementById("accentHex").value = (d.accentColor||"#e94c21").toUpperCase();
+  logoUrl = d.logoUrl||"";
+  document.getElementById("drop-logo").innerHTML = logoUrl ? `<img src="${esc(logoUrl)}">Click to replace` : "Click to upload your logo — shown below the banner, linked to your destination link";
+  blocks = (d.blocks||[]).map(b=>({ id:"b"+(++uid), type:b.type, data:b.data }));
+  // switch UI into edit mode
+  document.getElementById("accessCodeWrap").style.display="none";
+  const banner = document.getElementById("editingBanner");
+  banner.style.display=""; banner.innerHTML = `Editing draft for <b>${esc(d.businessName)}</b> (status: ${esc(d.status)}). Changes are saved back to this draft — not sent anywhere.` + (d.revisionNote?`<br>Client's requested changes: <i>${esc(d.revisionNote)}</i>`:"");
+  document.getElementById("submitBtn").textContent="Save changes";
+  render();
+}
+
 async function submitForm(){
   const msg = document.getElementById("msg");
   msg.className="msg";
-  const required = ["businessName","subject","accessCode","bannerLink"];
+  const required = editId ? ["businessName","subject","bannerLink"] : ["businessName","subject","accessCode","bannerLink"];
   for(const id of required){
     if(!document.getElementById(id).value.trim()){
       msg.className="msg err"; msg.textContent="Please complete all required fields."; return;
@@ -350,33 +377,52 @@ async function submitForm(){
     msg.className="msg err"; msg.textContent="Add at least one content block (image, headline, or text)."; return;
   }
   const btn = document.getElementById("submitBtn");
-  btn.disabled=true; btn.textContent="Submitting…";
+  btn.disabled=true; btn.textContent = editId ? "Saving…" : "Submitting…";
   try{
-    const r = await fetch(CONFIG.SUBMIT_URL,{
-      method:"POST", headers:{"Content-Type":"application/json"},
-      body: JSON.stringify({
-        accessCode: document.getElementById("accessCode").value.trim(),
-        businessName: document.getElementById("businessName").value.trim(),
-        subject: document.getElementById("subject").value.trim(),
-        accentColor: document.getElementById("accentColor").value,
-        bannerLink: document.getElementById("bannerLink").value.trim(),
-        logoUrl,
-        blocks
-      })
-    });
+    let r;
+    if(editId){
+      r = await fetch(CONFIG.DRAFT_URL,{
+        method:"POST", headers:{"Content-Type":"application/json"},
+        body: JSON.stringify({ id: editId, ...editAuth, ...currentDraft() })
+      });
+    }else{
+      r = await fetch(CONFIG.SUBMIT_URL,{
+        method:"POST", headers:{"Content-Type":"application/json"},
+        body: JSON.stringify({ accessCode: document.getElementById("accessCode").value.trim(), ...currentDraft() })
+      });
+    }
     const j = await r.json().catch(()=>({}));
     if(!r.ok) throw new Error(j.error||("Server error "+r.status));
     msg.className="msg ok";
-    msg.textContent="Submitted! Block Club will review your ad and follow up with you.";
-    btn.textContent="Submitted ✓";
+    if(editId){
+      msg.textContent="Changes saved. Return to the review page to approve when ready.";
+      btn.textContent="Saved ✓"; btn.disabled=false;
+    }else{
+      msg.textContent="Submitted! Block Club will review your ad and follow up with you.";
+      btn.textContent="Submitted ✓";
+    }
   }catch(err){
-    msg.className="msg err"; msg.textContent="Submission failed: "+err.message;
-    btn.disabled=false; btn.textContent="Submit for review";
+    msg.className="msg err"; msg.textContent=(editId?"Save":"Submission")+" failed: "+err.message;
+    btn.disabled=false; btn.textContent = editId ? "Save changes" : "Submit for review";
   }
 }
 
-/* start with a sensible default layout */
-addBlock("image"); addBlock("headline"); addBlock("text"); addBlock("button");
+/* start with a sensible default layout, unless we're opening a draft to edit */
+const params = new URLSearchParams(location.search);
+if(params.get("edit")){
+  const id = params.get("edit");
+  const token = params.get("token");
+  showTab("new");
+  if(token){
+    loadDraftIntoForm(id, { token });
+  }else{
+    const code = prompt("Staff code to edit this draft:");
+    if(code) loadDraftIntoForm(id, { staff: code });
+    else { addBlock("image"); addBlock("headline"); addBlock("text"); addBlock("button"); }
+  }
+}else{
+  addBlock("image"); addBlock("headline"); addBlock("text"); addBlock("button");
+}
 </script>
 </body>
 </html>
