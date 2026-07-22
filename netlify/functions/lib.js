@@ -5,9 +5,13 @@
  * Draft lifecycle (state machine):
  *   staff_review  -> (staff approve)  -> client_review
  *   client_review -> (client approve) -> exported          [+ AC draft]
- *   client_review -> (client revise)  -> revising
- *   revising      -> (submit note)    -> staff_final
+ *   client_review -> (client revise / self-edit) -> revising / staff_final
  *   staff_final   -> (staff approve)  -> exported          [+ AC draft]
+ *
+ * ActiveCampaign note: the v3 "duplicate campaign" endpoint (/campaigns/{id}/copy)
+ * is not available on this account (returns "no relationship definition for copy"),
+ * so export builds the campaign directly with the v1 API (message_add +
+ * campaign_create), using the local master-template.html for the surrounding chrome.
  *
  * The buildAdHtml here MUST match builder.js on the front end.
  */
@@ -52,8 +56,6 @@ function store() {
   catch (e) { throw new Error("Netlify Blobs package not installed — the site needs a fresh build (npm install). " + e.message); }
 
   const opts = { name: "adDrafts", consistency: "strong" };
-  // Explicit config (set BLOBS_SITE_ID + BLOBS_TOKEN in Netlify) when the
-  // automatic environment configuration isn't available for this function.
   if (process.env.BLOBS_SITE_ID && process.env.BLOBS_TOKEN) {
     opts.siteID = process.env.BLOBS_SITE_ID;
     opts.token = process.env.BLOBS_TOKEN;
@@ -67,7 +69,6 @@ async function saveDraft(d) {
   d.updatedAt = new Date().toISOString();
   const s = store();
   await s.setJSON(d.id, d);
-  // maintain a lightweight index for autocomplete
   let idx = (await s.get("__index", { type: "json" })) || [];
   idx = idx.filter((e) => e.id !== d.id);
   idx.push({ id: d.id, businessName: d.businessName, status: d.status, updatedAt: d.updatedAt });
@@ -120,7 +121,6 @@ function buildAdHtml(blocks, s, primary, logo) {
   return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background-color:${s.bgColor};">${logoRow}${rows}</table>`;
 }
 
-/* Normalize an incoming draft payload into a clean stored object. */
 function sanitizeDraftInput(p) {
   return {
     businessName: String(p.businessName || "").trim().slice(0, 120),
@@ -132,63 +132,105 @@ function sanitizeDraftInput(p) {
   };
 }
 
-/* ---------- ActiveCampaign ---------- */
-async function ac(env, method, path, body) {
-  const r = await fetch(`${env.AC_BASE_URL}/api/3${path}`, {
-    method,
-    headers: { "Api-Token": env.AC_API_KEY, "Content-Type": "application/json" },
-    body: body ? JSON.stringify(body) : undefined,
-  });
-  const text = await r.text();
-  let j = {}; try { j = JSON.parse(text); } catch { /* keep raw */ }
-  if (!r.ok) throw new Error(`ActiveCampaign ${method} ${path} → ${r.status}: ${text.slice(0, 300)}`);
-  return j;
+/* Plain-text fallback for the email (AC wants a text part). */
+function plainText(d) {
+  const lines = [];
+  for (const b of (d.blocks || [])) {
+    const x = b.data || {};
+    if ((b.type === "headline" || b.type === "text") && x.text) lines.push(String(x.text).replace(/\s+/g, " ").trim());
+    if (b.type === "button" && x.text) lines.push(`${x.text}: ${safeUrl(x.url) || safeUrl(d.bannerLink)}`);
+  }
+  if (!lines.length) lines.push(`A Message For Block Club Readers From ${d.businessName}`);
+  lines.push("", "View this email in your browser: %WEBCOPY%");
+  return lines.join("\n").slice(0, 8000);
 }
 
-async function exportToAC(env, d) {
+/* Assemble the full email from the master-template.html chrome + the ad content.
+ * The template is fetched from the deployed site (Netlify injects process.env.URL),
+ * so editing master-template.html in the repo keeps exports in sync automatically. */
+async function assembleEmail(d) {
   const s = { ...STYLE, accent: safeColor(d.accentColor) };
   const primary = safeUrl(d.bannerLink);
   const adHtml = buildAdHtml(d.blocks, s, primary, safeUrl(d.logoUrl));
 
-  const copy = await ac(env, "POST", `/campaigns/${env.AC_MASTER_CAMPAIGN_ID}/copy`);
-  const newId = copy.newCampaignId;
-  if (!newId) throw new Error("Duplicate did not return newCampaignId");
+  const site = process.env.URL || process.env.DEPLOY_PRIME_URL || process.env.DEPLOY_URL;
+  if (!site) throw new Error("Site URL not available (process.env.URL unset) to load the master template.");
+  const tr = await fetch(`${site}/master-template.html`);
+  if (!tr.ok) throw new Error(`Couldn't load master-template.html from the site (${tr.status})`);
+  let html = await tr.text();
 
-  const stamp = new Date().toISOString().slice(0, 10);
-  await ac(env, "PUT", `/campaigns/${newId}`, { campaign: { name: `AD: ${d.businessName} (${stamp})` } })
-    .catch(() => { /* rename is nice-to-have */ });
-
-  const cm = await ac(env, "GET", `/campaigns/${newId}/campaignMessages`);
-  const messageId = cm?.campaignMessages?.[0]?.messageid || cm?.campaignMessages?.[0]?.message;
-  if (!messageId) throw new Error("Could not locate message on duplicated campaign");
-
-  const msg = await ac(env, "GET", `/messages/${messageId}`);
-  let html = msg?.message?.html || "";
   const START = "<!-- AD_CONTENT_START -->", END = "<!-- AD_CONTENT_END -->";
   const si = html.indexOf(START), ei = html.indexOf(END);
   if (si === -1 || ei === -1 || ei < si)
-    throw new Error("Template markers AD_CONTENT_START / AD_CONTENT_END not found in master template");
+    throw new Error("Template markers AD_CONTENT_START / AD_CONTENT_END not found in master-template.html");
   html = html.slice(0, si + START.length) + "\n" + adHtml + "\n" + html.slice(ei);
   html = html
     .split("%%CLIENT_NAME%%").join(esc(d.businessName))
     .split("%%BANNER_COLOR%%").join(s.accent)
     .split("%%BANNER_LINK%%").join(esc(primary));
+  return html;
+}
 
-  await ac(env, "PUT", `/messages/${messageId}`, {
-    message: {
-      subject: d.subject,
-      fromname: FROM_NAME,
-      reply2: REPLY_TO,
-      preheader_text: `A Message For Block Club Readers From ${d.businessName}`.slice(0, 150),
-      html,
-    },
+/* ---------- ActiveCampaign v1 API (form-encoded) ---------- */
+async function acV1(env, action, params) {
+  const url = `${env.AC_BASE_URL}/admin/api.php?api_action=${action}&api_key=${encodeURIComponent(env.AC_API_KEY)}&api_output=json`;
+  const body = new URLSearchParams(params).toString();
+  const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body });
+  const text = await r.text();
+  let j = {}; try { j = JSON.parse(text); } catch { /* keep raw */ }
+  if (Number(j.result_code) !== 1)
+    throw new Error(`ActiveCampaign v1 ${action} failed: ${j.result_message || text.slice(0, 300)}`);
+  return j;
+}
+
+function nowSql() { return new Date().toISOString().slice(0, 19).replace("T", " "); }
+
+async function exportToAC(env, d) {
+  for (const k of ["AC_BASE_URL", "AC_API_KEY", "AC_LIST_ID", "AC_FROM_EMAIL"])
+    if (!env[k]) throw new Error(`Server not configured for export (${k} missing)`);
+
+  const html = await assembleEmail(d);
+  const listId = String(env.AC_LIST_ID);
+  const stamp = new Date().toISOString().slice(0, 10);
+
+  // 1) Create the message (the email content + sender identity).
+  const m = await acV1(env, "message_add", {
+    format: "html",
+    subject: d.subject,
+    fromemail: env.AC_FROM_EMAIL,
+    fromname: FROM_NAME,
+    reply2: REPLY_TO,
+    priority: "3",
+    charset: "utf-8",
+    encoding: "quoted-printable",
+    htmlconstructor: "editor",
+    html,
+    textconstructor: "editor",
+    text: plainText(d),
+    [`p[${listId}]`]: listId,
   });
-  return newId;
+  const messageId = m.id || m.message_id;
+  if (!messageId) throw new Error("message_add did not return a message id");
+
+  // 2) Create the campaign as a DRAFT (status 0) referencing that message.
+  const c = await acV1(env, "campaign_create", {
+    type: "single",
+    name: `AD: ${d.businessName} (${stamp})`,
+    sdate: nowSql(),
+    status: "0",           // 0 = draft; never auto-sends
+    public: "1",
+    tracklinks: "all",
+    [`p[${listId}]`]: listId,
+    [`m[${messageId}]`]: "100",
+  });
+  const campaignId = c.id || c.campaign_id;
+  if (!campaignId) throw new Error("campaign_create did not return a campaign id");
+  return campaignId;
 }
 
 /* ---------- Slack ---------- */
 async function slack(env, text, buttons) {
-  if (!env.SLACK_WEBHOOK_URL) return; // Slack optional; no-op if unset
+  if (!env.SLACK_WEBHOOK_URL) return;
   const blocks = [{ type: "section", text: { type: "mrkdwn", text } }];
   if (buttons && buttons.length)
     blocks.push({ type: "actions", elements: buttons.map((b) => ({ type: "button", text: { type: "plain_text", text: b.label }, url: b.url, style: b.style })) });
@@ -198,9 +240,6 @@ async function slack(env, text, buttons) {
   }).catch((e) => console.error("Slack post failed:", e.message));
 }
 
-/* Optional: look up a send date for a business name from a published Google
- * Sheet CSV. Expects columns including the business name and a date. Best
- * effort — returns "" on any problem. */
 async function lookupSendDate(env, businessName) {
   if (!env.GOOGLE_SHEET_CSV_URL || !businessName) return "";
   try {
@@ -222,5 +261,5 @@ module.exports = {
   esc, safeUrl, safeColor, genId, genToken, json, baseUrl,
   ACTIVE_STATES, FROM_NAME, REPLY_TO,
   saveDraft, loadDraft, listActive,
-  buildAdHtml, sanitizeDraftInput, exportToAC, slack, lookupSendDate,
+  buildAdHtml, sanitizeDraftInput, assembleEmail, exportToAC, slack, lookupSendDate,
 };
