@@ -11,7 +11,7 @@
  * ActiveCampaign note: the v3 "duplicate campaign" endpoint (/campaigns/{id}/copy)
  * is not available on this account (returns "no relationship definition for copy"),
  * so export builds the campaign directly with the v1 API (message_add +
- * campaign_create), using the local master-template.html for the surrounding chrome.
+ * campaign_create), using the deployed master-template.html for the chrome.
  *
  * The buildAdHtml here MUST match builder.js on the front end.
  */
@@ -50,7 +50,7 @@ function baseUrl(event) {
 
 /* ---------- storage (Netlify Blobs, with in-memory test hook) ---------- */
 function store() {
-  if (globalThis.__TEST_STORE) return globalThis.__TEST_STORE;      // tests inject a Map-backed fake
+  if (globalThis.__TEST_STORE) return globalThis.__TEST_STORE;
   let getStore;
   try { ({ getStore } = require("@netlify/blobs")); }
   catch (e) { throw new Error("Netlify Blobs package not installed — the site needs a fresh build (npm install). " + e.message); }
@@ -132,7 +132,6 @@ function sanitizeDraftInput(p) {
   };
 }
 
-/* Plain-text fallback for the email (AC wants a text part). */
 function plainText(d) {
   const lines = [];
   for (const b of (d.blocks || [])) {
@@ -174,7 +173,12 @@ async function assembleEmail(d) {
 /* ---------- ActiveCampaign v1 API (form-encoded) ---------- */
 async function acV1(env, action, params) {
   const url = `${env.AC_BASE_URL}/admin/api.php?api_action=${action}&api_key=${encodeURIComponent(env.AC_API_KEY)}&api_output=json`;
-  const body = new URLSearchParams(params).toString();
+  // Build the body manually so array-style keys keep LITERAL brackets
+  // (p[7], m[555]). AC's legacy v1 parser doesn't read percent-encoded brackets,
+  // which is what URLSearchParams would emit — that caused "did not select any lists".
+  const body = Object.entries(params)
+    .map(([k, v]) => `${k}=${encodeURIComponent(v)}`)
+    .join("&");
   const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body });
   const text = await r.text();
   let j = {}; try { j = JSON.parse(text); } catch { /* keep raw */ }
@@ -190,10 +194,10 @@ async function exportToAC(env, d) {
     if (!env[k]) throw new Error(`Server not configured for export (${k} missing)`);
 
   const html = await assembleEmail(d);
-  const listId = String(env.AC_LIST_ID);
+  const listId = String(env.AC_LIST_ID).trim();
   const stamp = new Date().toISOString().slice(0, 10);
 
-  // 1) Create the message (the email content + sender identity).
+  // 1) Create the message (content + sender identity), associated with the list.
   const m = await acV1(env, "message_add", {
     format: "html",
     subject: d.subject,
