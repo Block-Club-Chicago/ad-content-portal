@@ -9,9 +9,9 @@
  *   staff_final   -> (staff approve)  -> exported          [+ AC draft]
  *
  * ActiveCampaign note: the v3 "duplicate campaign" endpoint (/campaigns/{id}/copy)
- * is not available on this account (returns "no relationship definition for copy"),
- * so export builds the campaign directly with the v1 API (message_add +
- * campaign_create), using the deployed master-template.html for the chrome.
+ * is not available on this account, so export builds the campaign directly with
+ * the v1 API (message_add + campaign_create), using the deployed
+ * master-template.html for the chrome.
  *
  * The buildAdHtml here MUST match builder.js on the front end.
  */
@@ -28,6 +28,7 @@ const STYLE = {
 };
 const FROM_NAME = "Block Club Partners";
 const REPLY_TO = "partnerships@blockclubchi.org";
+const DEFAULT_LIST_ID = "3";   // Block Club sponsor/promotional list; override with AC_LIST_ID if it ever changes
 const ACTIVE_STATES = ["staff_review", "client_review", "revising", "staff_final"];
 
 /* ---------- small helpers ---------- */
@@ -144,9 +145,9 @@ function plainText(d) {
   return lines.join("\n").slice(0, 8000);
 }
 
-/* Assemble the full email from the master-template.html chrome + the ad content.
- * The template is fetched from the deployed site (Netlify injects process.env.URL),
- * so editing master-template.html in the repo keeps exports in sync automatically. */
+/* Assemble the full email from master-template.html chrome + the ad content.
+ * Fetched from the deployed site (process.env.URL), so editing the template in
+ * the repo keeps exports in sync automatically. */
 async function assembleEmail(d) {
   const s = { ...STYLE, accent: safeColor(d.accentColor) };
   const primary = safeUrl(d.bannerLink);
@@ -170,35 +171,41 @@ async function assembleEmail(d) {
   return html;
 }
 
-/* ---------- ActiveCampaign v1 API (form-encoded) ---------- */
+/* ---------- ActiveCampaign v1 API (form-encoded) ----------
+ * Matches ActiveCampaign's official message_add PHP example: keys AND values
+ * url-encoded (URLSearchParams does this — p[3] -> p%5B3%5D), api_key in the
+ * query, and the token also sent as an Api-Token header. On failure the error
+ * lists the param keys we sent, so we can confirm the list param actually
+ * reached AC. */
 async function acV1(env, action, params) {
   const url = `${env.AC_BASE_URL}/admin/api.php?api_action=${action}&api_key=${encodeURIComponent(env.AC_API_KEY)}&api_output=json`;
-  // Build the body manually so array-style keys keep LITERAL brackets
-  // (p[7], m[555]). AC's legacy v1 parser doesn't read percent-encoded brackets,
-  // which is what URLSearchParams would emit — that caused "did not select any lists".
-  const body = Object.entries(params)
-    .map(([k, v]) => `${k}=${encodeURIComponent(v)}`)
-    .join("&");
-  const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body });
+  const body = new URLSearchParams(params).toString();
+  const r = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded", "Api-Token": env.AC_API_KEY },
+    body,
+  });
   const text = await r.text();
   let j = {}; try { j = JSON.parse(text); } catch { /* keep raw */ }
   if (Number(j.result_code) !== 1)
-    throw new Error(`ActiveCampaign v1 ${action} failed: ${j.result_message || text.slice(0, 300)}`);
+    throw new Error(`ActiveCampaign v1 ${action} failed: ${j.result_message || text.slice(0, 300)} [sent params: ${Object.keys(params).join(", ")}]`);
   return j;
 }
 
 function nowSql() { return new Date().toISOString().slice(0, 19).replace("T", " "); }
 
 async function exportToAC(env, d) {
-  for (const k of ["AC_BASE_URL", "AC_API_KEY", "AC_LIST_ID", "AC_FROM_EMAIL"])
+  for (const k of ["AC_BASE_URL", "AC_API_KEY", "AC_FROM_EMAIL"])
     if (!env[k]) throw new Error(`Server not configured for export (${k} missing)`);
 
   const html = await assembleEmail(d);
-  const listId = String(env.AC_LIST_ID).trim();
+  const listId = String(env.AC_LIST_ID || DEFAULT_LIST_ID).trim();
   const stamp = new Date().toISOString().slice(0, 10);
 
-  // 1) Create the message (content + sender identity), associated with the list.
+  // 1) Create the message. List assignment (p[ID]) is placed FIRST so it can
+  // never be lost if the large html field were ever truncated.
   const m = await acV1(env, "message_add", {
+    [`p[${listId}]`]: listId,
     format: "html",
     subject: d.subject,
     fromemail: env.AC_FROM_EMAIL,
@@ -211,7 +218,6 @@ async function exportToAC(env, d) {
     html,
     textconstructor: "editor",
     text: plainText(d),
-    [`p[${listId}]`]: listId,
   });
   const messageId = m.id || m.message_id;
   if (!messageId) throw new Error("message_add did not return a message id");
@@ -263,7 +269,7 @@ async function lookupSendDate(env, businessName) {
 
 module.exports = {
   esc, safeUrl, safeColor, genId, genToken, json, baseUrl,
-  ACTIVE_STATES, FROM_NAME, REPLY_TO,
+  ACTIVE_STATES, FROM_NAME, REPLY_TO, DEFAULT_LIST_ID,
   saveDraft, loadDraft, listActive,
   buildAdHtml, sanitizeDraftInput, assembleEmail, exportToAC, slack, lookupSendDate,
 };
