@@ -2,18 +2,9 @@
  * draft storage (Netlify Blobs), sanitized email assembly, ActiveCampaign
  * export, and Slack notifications.
  *
- * Draft lifecycle (state machine):
- *   staff_review  -> (staff approve)  -> client_review
- *   client_review -> (client approve) -> exported          [+ AC draft]
- *   client_review -> (client revise / self-edit) -> revising / staff_final
- *   staff_final   -> (staff approve)  -> exported          [+ AC draft]
- *
- * ActiveCampaign note: the v3 "duplicate campaign" endpoint (/campaigns/{id}/copy)
- * is not available on this account, so export builds the campaign directly with
- * the v1 API (message_add + campaign_create), using the deployed
- * master-template.html for the chrome.
- *
- * The buildAdHtml here MUST match builder.js on the front end.
+ * ActiveCampaign note: the v3 "duplicate campaign" endpoint isn't available on
+ * this account, so export builds the campaign with the v1 API (message_add +
+ * campaign_create) using the deployed master-template.html for the chrome.
  */
 
 const MAX_BLOCKS = 25;
@@ -28,7 +19,7 @@ const STYLE = {
 };
 const FROM_NAME = "Block Club Partners";
 const REPLY_TO = "partnerships@blockclubchi.org";
-const DEFAULT_LIST_ID = "3";   // Block Club sponsor/promotional list; override with AC_LIST_ID if it ever changes
+const DEFAULT_LIST_ID = "3";
 const ACTIVE_STATES = ["staff_review", "client_review", "revising", "staff_final"];
 
 /* ---------- small helpers ---------- */
@@ -62,9 +53,7 @@ function store() {
     opts.token = process.env.BLOBS_TOKEN;
   }
   try { return getStore(opts); }
-  catch (e) {
-    throw new Error("Netlify Blobs not configured. Set BLOBS_SITE_ID and BLOBS_TOKEN env vars in Netlify. " + e.message);
-  }
+  catch (e) { throw new Error("Netlify Blobs not configured. Set BLOBS_SITE_ID and BLOBS_TOKEN env vars in Netlify. " + e.message); }
 }
 async function saveDraft(d) {
   d.updatedAt = new Date().toISOString();
@@ -145,9 +134,6 @@ function plainText(d) {
   return lines.join("\n").slice(0, 8000);
 }
 
-/* Assemble the full email from master-template.html chrome + the ad content.
- * Fetched from the deployed site (process.env.URL), so editing the template in
- * the repo keeps exports in sync automatically. */
 async function assembleEmail(d) {
   const s = { ...STYLE, accent: safeColor(d.accentColor) };
   const primary = safeUrl(d.bannerLink);
@@ -171,12 +157,7 @@ async function assembleEmail(d) {
   return html;
 }
 
-/* ---------- ActiveCampaign v1 API (form-encoded) ----------
- * Matches ActiveCampaign's official message_add PHP example: keys AND values
- * url-encoded (URLSearchParams does this — p[3] -> p%5B3%5D), api_key in the
- * query, and the token also sent as an Api-Token header. On failure the error
- * lists the param keys we sent, so we can confirm the list param actually
- * reached AC. */
+/* ---------- ActiveCampaign v1 API (form-encoded) ---------- */
 async function acV1(env, action, params) {
   const url = `${env.AC_BASE_URL}/admin/api.php?api_action=${action}&api_key=${encodeURIComponent(env.AC_API_KEY)}&api_output=json`;
   const body = new URLSearchParams(params).toString();
@@ -202,23 +183,34 @@ async function exportToAC(env, d) {
   const listId = String(env.AC_LIST_ID || DEFAULT_LIST_ID).trim();
   const stamp = new Date().toISOString().slice(0, 10);
 
-  // 1) Create the message. List assignment (p[ID]) is placed FIRST so it can
-  // never be lost if the large html field were ever truncated.
-  const m = await acV1(env, "message_add", {
-    [`p[${listId}]`]: listId,
-    format: "html",
-    subject: d.subject,
-    fromemail: env.AC_FROM_EMAIL,
-    fromname: FROM_NAME,
-    reply2: REPLY_TO,
-    priority: "3",
-    charset: "utf-8",
-    encoding: "quoted-printable",
-    htmlconstructor: "editor",
-    html,
-    textconstructor: "editor",
-    text: plainText(d),
-  });
+  // 1) Create the message. List assignment (p[ID]) first.
+  let m;
+  try {
+    m = await acV1(env, "message_add", {
+      [`p[${listId}]`]: listId,
+      format: "html",
+      subject: d.subject,
+      fromemail: env.AC_FROM_EMAIL,
+      fromname: FROM_NAME,
+      reply2: REPLY_TO,
+      priority: "3",
+      charset: "utf-8",
+      encoding: "quoted-printable",
+      htmlconstructor: "editor",
+      html,
+      textconstructor: "editor",
+      text: plainText(d),
+    });
+  } catch (err) {
+    // Diagnostic: on failure, fetch AC's list catalog so we can see the real
+    // list IDs (or whether list access is blocked) in one shot.
+    let diag = "";
+    try {
+      const rr = await fetch(`${env.AC_BASE_URL}/admin/api.php?api_action=list_list&api_key=${encodeURIComponent(env.AC_API_KEY)}&api_output=json&ids=all`, { headers: { "Api-Token": env.AC_API_KEY } });
+      diag = " || list_list => " + (await rr.text()).slice(0, 800);
+    } catch (e2) { diag = " || list_list request error: " + e2.message; }
+    throw new Error(err.message + diag);
+  }
   const messageId = m.id || m.message_id;
   if (!messageId) throw new Error("message_add did not return a message id");
 
@@ -227,7 +219,7 @@ async function exportToAC(env, d) {
     type: "single",
     name: `AD: ${d.businessName} (${stamp})`,
     sdate: nowSql(),
-    status: "0",           // 0 = draft; never auto-sends
+    status: "0",
     public: "1",
     tracklinks: "all",
     [`p[${listId}]`]: listId,
