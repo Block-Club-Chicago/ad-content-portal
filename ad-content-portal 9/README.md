@@ -55,7 +55,14 @@ never in ActiveCampaign until the end.
 | `CLIENT_ACCESS_CODE` | yes | code advertisers use to submit |
 | `STAFF_CODE` | yes | code staff use to edit/approve |
 | `SLACK_WEBHOOK_URL` | recommended | Slack Incoming Webhook for the review channel |
+| `BLOBS_SITE_ID` | yes* | Netlify Site ID (Site configuration → General → Site ID) |
+| `BLOBS_TOKEN` | yes* | Netlify personal access token (User settings → Applications) |
 | `GOOGLE_SHEET_CSV_URL` | optional | published-CSV link; adds send date to the first Slack notice |
+
+\* `BLOBS_SITE_ID` / `BLOBS_TOKEN` configure draft storage (Netlify Blobs)
+explicitly. Required whenever automatic Blobs configuration isn't available to
+the functions (which is the case here). Without them, submissions fail with
+"Netlify Blobs not configured."
 
 If `SLACK_WEBHOOK_URL` is unset the workflow still works — you just won't get
 notifications (staff would open `review.html` links directly).

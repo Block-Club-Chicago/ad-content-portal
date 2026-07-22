@@ -1,0 +1,9 @@
+{
+  "name": "ad-content-portal",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Block Club ad content portal with staff/client approval workflow and ActiveCampaign export.",
+  "dependencies": {
+    "@netlify/blobs": "^8.1.0"
+  }
+}

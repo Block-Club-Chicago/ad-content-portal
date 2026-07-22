@@ -50,8 +50,18 @@ function store() {
   let getStore;
   try { ({ getStore } = require("@netlify/blobs")); }
   catch (e) { throw new Error("Netlify Blobs package not installed — the site needs a fresh build (npm install). " + e.message); }
-  try { return getStore({ name: "adDrafts", consistency: "strong" }); }
-  catch (e) { throw new Error("Netlify Blobs not configured for this site. " + e.message); }
+
+  const opts = { name: "adDrafts", consistency: "strong" };
+  // Explicit config (set BLOBS_SITE_ID + BLOBS_TOKEN in Netlify) when the
+  // automatic environment configuration isn't available for this function.
+  if (process.env.BLOBS_SITE_ID && process.env.BLOBS_TOKEN) {
+    opts.siteID = process.env.BLOBS_SITE_ID;
+    opts.token = process.env.BLOBS_TOKEN;
+  }
+  try { return getStore(opts); }
+  catch (e) {
+    throw new Error("Netlify Blobs not configured. Set BLOBS_SITE_ID and BLOBS_TOKEN env vars in Netlify. " + e.message);
+  }
 }
 async function saveDraft(d) {
   d.updatedAt = new Date().toISOString();
