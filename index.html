@@ -160,6 +160,7 @@ const CONFIG = {
   SUBMIT_URL: "/.netlify/functions/submit",
   DRAFT_URL: "/.netlify/functions/draft",
   ACTION_URL: "/.netlify/functions/action",
+  REVISIONS_PASSWORD: "BCC123",   // gate for the Revisions tab (front-end only)
   MAX_IMAGE_MB: 5
 };
 /* =================================================== */
@@ -330,7 +331,14 @@ function renderPreview(){
   .forEach(id=>document.getElementById(id).addEventListener("input", renderPreview));
 
 /* ---------- tabs ---------- */
+let revUnlocked = false;
 function showTab(which){
+  if(which==="open" && !revUnlocked){
+    const pw = prompt("Enter the Revisions password:");
+    if(pw === null) return;                                   // cancelled — stay put
+    if(pw !== CONFIG.REVISIONS_PASSWORD){ alert("Incorrect password."); return; }
+    revUnlocked = true;
+  }
   document.getElementById("tab-new").classList.toggle("active", which==="new");
   document.getElementById("tab-open").classList.toggle("active", which==="open");
   document.getElementById("openPanel").style.display = which==="open" ? "" : "none";
