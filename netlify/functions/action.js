@@ -51,7 +51,7 @@ exports.handler = async (event) => {
         d.status = "staff_review";
         await L.saveDraft(d);
         await L.slack(env,
-          `:white_check_mark: *${d.businessName}* — approved by the client, ready for staff review <!here>. If you didn't create this email, you can review and edit, then approve to finalize.`,
+          `:mag: *${d.businessName}* — approved by the client, ready for staff review <!here>. If you didn't create this email, you can review and edit, then approve to finalize.`,
           staffLinks(base, d));
         return L.json(200, { ok: true, status: d.status });
       }
