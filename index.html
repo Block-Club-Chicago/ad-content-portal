@@ -73,11 +73,12 @@
 <main>
 <section>
   <div class="card" id="openPanel" style="display:none">
-    <h2>Revise an active draft</h2>
-    <div class="note" style="margin:0 0 8px">Staff: pick an active draft by business name to open it for editing. (Clients use the personal link from their approval email — they don't need this tab.)</div>
-    <label>Business name</label>
-    <input type="text" id="draftPicker" list="draftList" placeholder="Start typing…" autocomplete="off">
-    <datalist id="draftList"></datalist>
+    <h2>Revise a draft</h2>
+    <div class="note" style="margin:0 0 8px">Pick from the most recent emails, or search by campaign name, then open it for editing. (Clients use the personal link from their approval email — they don't need this tab.)</div>
+    <label>Search by campaign name</label>
+    <input type="text" id="draftSearch" placeholder="Type to filter…" autocomplete="off" oninput="renderDraftOptions()">
+    <label>Recent emails</label>
+    <select id="draftSelect" size="8" style="height:auto"></select>
     <button class="submit-btn" type="button" style="margin-top:12px" onclick="openPickedDraft()">Open for editing</button>
     <div class="note" id="openMsg"></div>
   </div>
@@ -346,22 +347,45 @@ function showTab(which){
   if(which==="open") loadDraftList();
 }
 
-/* ---------- list + open active drafts (no staff code) ---------- */
+/* ---------- list + open recent drafts (dropdown + search) ---------- */
+let allDrafts = [];
+const STATUS_LABELS = {
+  client_review: "awaiting client",
+  staff_revising: "needs revisions",
+  staff_review: "ready for staff review",
+  exported: "finalized"
+};
 async function loadDraftList(){
   try{
-    const r = await fetch(`${CONFIG.DRAFT_URL}?list=active`);
+    const r = await fetch(`${CONFIG.DRAFT_URL}?list=recent`);
     if(!r.ok) return;
     const j = await r.json();
-    const dl = document.getElementById("draftList");
-    dl.innerHTML = (j.items||[]).map(it=>`<option value="${esc(it.businessName)}" data-id="${it.id}">${esc(it.status)}</option>`).join("");
+    allDrafts = j.items || [];
+    renderDraftOptions();
   }catch(e){}
 }
+function renderDraftOptions(){
+  const term = (document.getElementById("draftSearch").value||"").trim().toLowerCase();
+  const sel = document.getElementById("draftSelect");
+  const matches = allDrafts
+    .filter(it => !term || (it.businessName||"").toLowerCase().includes(term))
+    .slice(0, 30);
+  if(!matches.length){
+    sel.innerHTML = `<option disabled>${term?"No matches":"No drafts yet"}</option>`;
+    return;
+  }
+  sel.innerHTML = matches.map(it=>{
+    const d = it.createdAt ? new Date(it.createdAt).toLocaleDateString() : "";
+    const status = STATUS_LABELS[it.status] || it.status;
+    return `<option value="${esc(it.id)}">${esc(it.businessName)} — ${esc(status)}${d?" · "+esc(d):""}</option>`;
+  }).join("");
+}
 async function openPickedDraft(){
-  const name = document.getElementById("draftPicker").value.trim();
-  const opt = [...document.getElementById("draftList").options].find(o=>o.value===name);
+  const sel = document.getElementById("draftSelect");
+  const id = sel.value;
   const msg = document.getElementById("openMsg");
-  if(!opt){ msg.textContent="Pick a business name from the list."; return; }
-  await loadDraftIntoForm(opt.dataset.id, { staff: "open" });
+  if(!id){ msg.textContent="Select an email from the list."; return; }
+  await loadDraftIntoForm(id, { staff: "open" });
   showTab("new");
 }
 

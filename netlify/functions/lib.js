@@ -63,7 +63,7 @@ async function saveDraft(d) {
   await s.setJSON(d.id, d);
   let idx = (await s.get("__index", { type: "json" })) || [];
   idx = idx.filter((e) => e.id !== d.id);
-  idx.push({ id: d.id, businessName: d.businessName, status: d.status, updatedAt: d.updatedAt });
+  idx.push({ id: d.id, businessName: d.businessName, status: d.status, sendDate: d.sendDate || "", createdAt: d.createdAt, updatedAt: d.updatedAt });
   await s.setJSON("__index", idx);
   return d;
 }
@@ -75,6 +75,13 @@ async function listActive() {
   const idx = (await store().get("__index", { type: "json" })) || [];
   return idx.filter((e) => ACTIVE_STATES.includes(e.status))
     .sort((a, b) => (b.updatedAt || "").localeCompare(a.updatedAt || ""));
+}
+// Most recently created drafts (all statuses), newest first.
+async function listRecent(limit = 50) {
+  const idx = (await store().get("__index", { type: "json" })) || [];
+  return idx.slice()
+    .sort((a, b) => (b.createdAt || b.updatedAt || "").localeCompare(a.createdAt || a.updatedAt || ""))
+    .slice(0, limit);
 }
 
 /* ---------- email assembly (authoritative, sanitized) ---------- */
@@ -271,6 +278,6 @@ async function lookupSendDate(env, businessName) {
 module.exports = {
   esc, safeUrl, safeColor, genId, genToken, json, baseUrl,
   ACTIVE_STATES, FROM_NAME, REPLY_TO, DEFAULT_LIST_ID,
-  saveDraft, loadDraft, listActive,
+  saveDraft, loadDraft, listActive, listRecent,
   buildAdHtml, sanitizeDraftInput, formatSendDate, assembleEmail, exportToAC, slack, lookupSendDate,
 };

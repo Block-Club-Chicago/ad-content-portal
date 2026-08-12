@@ -44,9 +44,9 @@ async function route(event) {
     return htmlResp(200, finalPage(d, email));
   }
 
-  // ---- list active drafts (autocomplete) ----
+  // ---- list drafts for the Revisions picker (recent first, all statuses) ----
   if (event.httpMethod === "GET" && q.list) {
-    return L.json(200, { items: await L.listActive() });
+    return L.json(200, { items: await L.listRecent(50) });
   }
 
   // ---- read one draft ----
