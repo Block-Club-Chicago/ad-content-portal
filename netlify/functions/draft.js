@@ -9,14 +9,15 @@
  */
 const L = require("./lib");
 
-// New flow: only staff edit, and only during their review step. Clients approve
-// or request revisions (they no longer edit the draft directly).
-const EDITABLE_BY = { staff: ["staff_review"], token: [] };
+// Only staff edit: while making requested revisions, and during final review.
+// Clients approve or request revisions (they don't edit the draft directly).
+const EDITABLE_BY = { staff: ["staff_revising", "staff_review"], token: [] };
 
 function authOK(env, d, q) {
-  if (q.staff && env.STAFF_CODE && q.staff === env.STAFF_CODE) return "staff";
+  // Staff password protection removed: a valid client token is "token",
+  // everyone else is treated as staff (open access).
   if (q.token && d && q.token === d.token) return "token";
-  return null;
+  return "staff";
 }
 function escHtml(s) {
   return String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -43,9 +44,8 @@ async function route(event) {
     return htmlResp(200, finalPage(d, email));
   }
 
-  // ---- list active drafts (staff autocomplete) ----
+  // ---- list active drafts (autocomplete) ----
   if (event.httpMethod === "GET" && q.list) {
-    if (!env.STAFF_CODE || q.staff !== env.STAFF_CODE) return L.json(403, { error: "Staff code required" });
     return L.json(200, { items: await L.listActive() });
   }
 

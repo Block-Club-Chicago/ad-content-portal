@@ -20,8 +20,9 @@ const STYLE = {
 const FROM_NAME = "Block Club Partners";
 const REPLY_TO = "partnerships@blockclubchi.org";
 const DEFAULT_LIST_ID = "3";
-// New flow: client reviews first, then staff. Both are "active" (in progress).
-const ACTIVE_STATES = ["client_review", "staff_review"];
+// Client reviews first, then staff. staff_revising = client asked for changes,
+// staff making them; staff_review = ready for final staff review/approval.
+const ACTIVE_STATES = ["client_review", "staff_revising", "staff_review"];
 
 /* ---------- small helpers ---------- */
 function esc(s) {

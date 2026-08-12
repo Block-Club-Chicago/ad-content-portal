@@ -64,7 +64,6 @@
 const DRAFT_URL="/.netlify/functions/draft", ACTION_URL="/.netlify/functions/action";
 const q = new URLSearchParams(location.search);
 const id = q.get("id"), role = q.get("role")||"view", token = q.get("token")||"";
-let staffCode = "";
 let draft = null;
 
 function esc(s){ return (s||"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;"); }
@@ -73,7 +72,7 @@ function showMsg(kind, text){ const m=document.getElementById("msg"); m.classNam
 async function load(){
   let qs = `id=${encodeURIComponent(id)}`;
   if(role==="client") qs += `&token=${encodeURIComponent(token)}`;
-  else if(role==="staff") qs += staffCode ? `&staff=${encodeURIComponent(staffCode)}` : "&role=view";
+  else if(role==="staff") qs += "&staff=1";
   else qs += "&role=view";
   const r = await fetch(`${DRAFT_URL}?${qs}`);
   const j = await r.json().catch(()=>({}));
@@ -94,7 +93,7 @@ async function load(){
 
 async function doAction(action, extra){
   const body = { id, action, ...extra };
-  if(role==="client") body.token = token; else if(staffCode) body.staff = staffCode;
+  if(role==="client") body.token = token; else body.staff = "1";
   const r = await fetch(ACTION_URL,{ method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify(body) });
   const j = await r.json().catch(()=>({}));
   if(!r.ok){ showMsg("err", j.error||("Error "+r.status)); return null; }
@@ -108,12 +107,12 @@ function renderActions(){
 
   if(role==="staff"){
     wrap.style.display="";
-    if(!staffCode){
-      body.innerHTML = `<label>Staff code</label><input type="text" id="sc" autocomplete="off">
-        <button class="btn primary" onclick="unlockStaff()">Unlock</button>`;
-      return;
-    }
-    if(st==="staff_review"){
+    if(st==="staff_revising"){
+      body.innerHTML = `
+        <a class="btn secondary" href="/index.html?edit=${encodeURIComponent(id)}">Edit this draft</a>
+        <button class="btn primary" id="ap" onclick="staffSubmitRevision()">Submit revision for review</button>
+        <div class="note">Make the client's requested changes in the editor, then submit for a final staff review.</div>`;
+    }else if(st==="staff_review"){
       body.innerHTML = `
         <a class="btn secondary" href="/index.html?edit=${encodeURIComponent(id)}">Edit this draft</a>
         <button class="btn primary" id="ap" onclick="staffApprove()">Approve &amp; finalize</button>
@@ -149,12 +148,16 @@ function renderActions(){
   wrap.style.display="none"; // view
 }
 
-function unlockStaff(){ staffCode = document.getElementById("sc").value.trim(); if(staffCode) load(); }
-
 async function staffApprove(){
   document.getElementById("ap").disabled=true;
   const j = await doAction("staff_approve", {});
   if(j){ showMsg("ok","Approved — finalized and posted to Slack for scheduling."); await load(); }
+  else document.getElementById("ap").disabled=false;
+}
+async function staffSubmitRevision(){
+  document.getElementById("ap").disabled=true;
+  const j = await doAction("staff_submit_revision", {});
+  if(j){ showMsg("ok","Revision submitted for staff review."); await load(); }
   else document.getElementById("ap").disabled=false;
 }
 async function clientApprove(){

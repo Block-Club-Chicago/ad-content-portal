@@ -74,9 +74,7 @@
 <section>
   <div class="card" id="openPanel" style="display:none">
     <h2>Revise an active draft</h2>
-    <div class="note" style="margin:0 0 8px">Clients: open your draft from the personal link in your approval email — you don't need this tab. Staff: enter your code to pull up any active draft.</div>
-    <label>Staff code *</label>
-    <input type="text" id="staffCode" autocomplete="off" oninput="loadDraftList()">
+    <div class="note" style="margin:0 0 8px">Staff: pick an active draft by business name to open it for editing. (Clients use the personal link from their approval email — they don't need this tab.)</div>
     <label>Business name</label>
     <input type="text" id="draftPicker" list="draftList" placeholder="Start typing…" autocomplete="off">
     <datalist id="draftList"></datalist>
@@ -141,7 +139,7 @@
     </div>
 
     <button class="submit-btn" id="submitBtn" type="button" onclick="submitForm()">Submit for review</button>
-    <button class="submit-btn" id="approveBtn" type="button" style="display:none;background:var(--brand-dark);margin-top:10px" onclick="approveFinalize()">Approve &amp; finalize</button>
+    <button class="submit-btn" id="approveBtn" type="button" style="display:none;background:var(--brand-dark);margin-top:10px" onclick="staffAction()">Approve &amp; finalize</button>
     <div class="note">Nothing is sent to readers directly — Block Club reviews every submission before scheduling.</div>
     <div class="msg" id="msg"></div>
   </form>
@@ -337,37 +335,31 @@ function showTab(which){
   document.getElementById("tab-open").classList.toggle("active", which==="open");
   document.getElementById("openPanel").style.display = which==="open" ? "" : "none";
   document.getElementById("adForm").style.display = which==="open" ? "none" : "";
+  if(which==="open") loadDraftList();
 }
 
-/* ---------- staff: list + open active drafts ---------- */
-let listTimer=null;
-function loadDraftList(){
-  clearTimeout(listTimer);
-  const code = document.getElementById("staffCode").value.trim();
-  if(!code) return;
-  listTimer = setTimeout(async ()=>{
-    try{
-      const r = await fetch(`${CONFIG.DRAFT_URL}?list=active&staff=${encodeURIComponent(code)}`);
-      if(!r.ok) return;
-      const j = await r.json();
-      const dl = document.getElementById("draftList");
-      dl.innerHTML = (j.items||[]).map(it=>`<option value="${esc(it.businessName)}" data-id="${it.id}">${esc(it.status)}</option>`).join("");
-    }catch(e){}
-  }, 300);
+/* ---------- list + open active drafts (no staff code) ---------- */
+async function loadDraftList(){
+  try{
+    const r = await fetch(`${CONFIG.DRAFT_URL}?list=active`);
+    if(!r.ok) return;
+    const j = await r.json();
+    const dl = document.getElementById("draftList");
+    dl.innerHTML = (j.items||[]).map(it=>`<option value="${esc(it.businessName)}" data-id="${it.id}">${esc(it.status)}</option>`).join("");
+  }catch(e){}
 }
 async function openPickedDraft(){
-  const code = document.getElementById("staffCode").value.trim();
   const name = document.getElementById("draftPicker").value.trim();
   const opt = [...document.getElementById("draftList").options].find(o=>o.value===name);
   const msg = document.getElementById("openMsg");
   if(!opt){ msg.textContent="Pick a business name from the list."; return; }
-  await loadDraftIntoForm(opt.dataset.id, { staff: code });
+  await loadDraftIntoForm(opt.dataset.id, { staff: "open" });
   showTab("new");
 }
 
 /* ---------- load a draft into the editor (edit mode) ---------- */
 async function loadDraftIntoForm(id, auth){
-  const qs = auth.staff ? `staff=${encodeURIComponent(auth.staff)}` : `token=${encodeURIComponent(auth.token)}`;
+  const qs = auth.token ? `token=${encodeURIComponent(auth.token)}` : `staff=1`;
   const r = await fetch(`${CONFIG.DRAFT_URL}?id=${encodeURIComponent(id)}&${qs}`);
   const j = await r.json().catch(()=>({}));
   if(!r.ok){ alert("Couldn't open draft: "+(j.error||r.status)); return; }
@@ -388,8 +380,11 @@ async function loadDraftIntoForm(id, auth){
   banner.style.display="";
   banner.innerHTML = `Editing draft for <b>${esc(d.businessName)}</b> (status: ${esc(d.status)}).` + (d.revisionNote?`<br><b>Client's requested changes:</b> <i>${esc(d.revisionNote)}</i>`:"");
   document.getElementById("submitBtn").textContent = "Save changes";
-  // Staff editing a draft awaiting their review get an Approve & finalize button.
-  document.getElementById("approveBtn").style.display = (auth.staff && d.status==="staff_review") ? "" : "none";
+  // Staff get a context button: submit revisions for review, or approve & finalize.
+  const ab = document.getElementById("approveBtn");
+  if(auth.staff && d.status==="staff_review"){ ab.style.display=""; ab.textContent="Approve & finalize"; ab.dataset.mode="finalize"; }
+  else if(auth.staff && d.status==="staff_revising"){ ab.style.display=""; ab.textContent="Submit revision for review"; ab.dataset.mode="revision"; }
+  else { ab.style.display="none"; }
   render();
 }
 
@@ -440,28 +435,39 @@ async function submitForm(){
   }
 }
 
-/* Staff: save any edits, then approve & finalize (from the editor). */
-async function approveFinalize(){
+/* Staff: save any edits, then either submit revisions for review or approve & finalize. */
+async function staffAction(){
   if(!editId || !editAuth || !editAuth.staff) return;
+  const ab = document.getElementById("approveBtn");
+  const mode = ab.dataset.mode; // "revision" or "finalize"
+  const isFinal = mode === "finalize";
   const msg = document.getElementById("msg"); msg.className="msg";
-  const ab = document.getElementById("approveBtn"); ab.disabled=true; ab.textContent="Finalizing…";
+  const origLabel = ab.textContent;
+  ab.disabled=true; ab.textContent = isFinal ? "Finalizing…" : "Submitting…";
   try{
     // save current edits first
     let r = await fetch(CONFIG.DRAFT_URL,{ method:"POST", headers:{"Content-Type":"application/json"},
       body: JSON.stringify({ id: editId, ...editAuth, ...payloadDraft() }) });
     let j = await r.json().catch(()=>({}));
     if(!r.ok) throw new Error(j.error||("Server error "+r.status));
-    // then finalize
+    // then run the workflow action
+    const action = isFinal ? "staff_approve" : "staff_submit_revision";
     r = await fetch(CONFIG.ACTION_URL,{ method:"POST", headers:{"Content-Type":"application/json"},
-      body: JSON.stringify({ id: editId, action:"staff_approve", staff: editAuth.staff }) });
+      body: JSON.stringify({ id: editId, action, staff: editAuth.staff }) });
     j = await r.json().catch(()=>({}));
     if(!r.ok) throw new Error(j.error||("Server error "+r.status));
-    msg.className="msg ok"; msg.textContent="Finalized! The finished email has been posted to Slack for scheduling.";
-    ab.textContent="Finalized ✓";
-    document.getElementById("submitBtn").style.display="none";
+    msg.className="msg ok";
+    if(isFinal){
+      msg.textContent="Finalized! The finished email has been posted to Slack for scheduling.";
+      ab.textContent="Finalized ✓"; document.getElementById("submitBtn").style.display="none";
+    }else{
+      editStatus="staff_review";
+      msg.textContent="Revision submitted — posted to Slack for staff review.";
+      ab.textContent="Submitted ✓";
+    }
   }catch(err){
-    msg.className="msg err"; msg.textContent="Finalize failed: "+err.message;
-    ab.disabled=false; ab.textContent="Approve & finalize";
+    msg.className="msg err"; msg.textContent=(isFinal?"Finalize":"Submit")+" failed: "+err.message;
+    ab.disabled=false; ab.textContent=origLabel;
   }
 }
 
@@ -471,13 +477,7 @@ if(params.get("edit")){
   const id = params.get("edit");
   const token = params.get("token");
   showTab("new");
-  if(token){
-    loadDraftIntoForm(id, { token });
-  }else{
-    const code = prompt("Staff code to edit this draft:");
-    if(code) loadDraftIntoForm(id, { staff: code });
-    else { addBlock("image"); addBlock("headline"); addBlock("text"); addBlock("button"); }
-  }
+  loadDraftIntoForm(id, token ? { token } : { staff: "open" });
 }else{
   addBlock("image"); addBlock("headline"); addBlock("text"); addBlock("button");
 }

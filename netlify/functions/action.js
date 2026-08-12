@@ -1,9 +1,10 @@
 /* Workflow transitions. POST /action { id, action, staff|token, note }
  *
  * New order — client reviews first, then staff:
- *   client_approve            (token): client_review -> staff_review
- *   client_request_revisions  (token): client_review -> staff_review (stores note)
- *   staff_approve             (staff): staff_review  -> exported (finished & ready)
+ *   client_approve            (token): client_review  -> staff_review
+ *   client_request_revisions  (token): client_review  -> staff_revising (stores note)
+ *   staff_submit_revision     (staff): staff_revising  -> staff_review (edits made, needs review)
+ *   staff_approve             (staff): staff_review    -> exported (finished & ready)
  *
  * Finalizing marks the draft ready and posts a link to the finished-email page,
  * where staff copy the HTML and paste it into a duplicate of the master campaign
@@ -38,7 +39,7 @@ exports.handler = async (event) => {
   const d = await L.loadDraft(p.id);
   if (!d) return L.json(404, { error: "Draft not found" });
 
-  const isStaff = p.staff && env.STAFF_CODE && p.staff === env.STAFF_CODE;
+  const isStaff = true; // staff password protection removed — staff actions are open
   const isToken = p.token && p.token === d.token;
   const base = L.baseUrl(event);
 
@@ -59,10 +60,21 @@ exports.handler = async (event) => {
         if (!isToken) return L.json(403, { error: "Invalid link" });
         if (d.status !== "client_review") return L.json(409, { error: `Cannot request revisions from state ${d.status}` });
         d.revisionNote = String(p.note || "").trim().slice(0, 4000);
+        d.status = "staff_revising";
+        await L.saveDraft(d);
+        await L.slack(env,
+          `:pencil2: *${d.businessName}* — the client requested revisions:\n>${(d.revisionNote || "(no details given)").replace(/\n/g, "\n>")}\n\nMake the changes, then submit for staff review.`,
+          staffLinks(base, d));
+        return L.json(200, { ok: true, status: d.status });
+      }
+
+      case "staff_submit_revision": {
+        if (!isStaff) return L.json(403, { error: "Staff code required" });
+        if (d.status !== "staff_revising") return L.json(409, { error: `Cannot submit revision from state ${d.status}` });
         d.status = "staff_review";
         await L.saveDraft(d);
         await L.slack(env,
-          `:pencil2: *${d.businessName}* — the client requested revisions:\n>${(d.revisionNote || "(no details given)").replace(/\n/g, "\n>")}\n\nMake the changes, then approve to finalize.`,
+          `:eyes: *${d.businessName}* — revisions made, ready for staff review. Review and edit if needed, then approve to finalize.`,
           staffLinks(base, d));
         return L.json(200, { ok: true, status: d.status });
       }
