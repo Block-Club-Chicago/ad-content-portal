@@ -9,7 +9,9 @@
  */
 const L = require("./lib");
 
-const EDITABLE_BY = { staff: ["staff_review", "staff_final"], token: ["client_review"] };
+// New flow: only staff edit, and only during their review step. Clients approve
+// or request revisions (they no longer edit the draft directly).
+const EDITABLE_BY = { staff: ["staff_review"], token: [] };
 
 function authOK(env, d, q) {
   if (q.staff && env.STAFF_CODE && q.staff === env.STAFF_CODE) return "staff";
@@ -83,39 +85,63 @@ async function route(event) {
   return L.json(405, { error: "Method not allowed" });
 }
 
-/* Self-contained HTML page: preview + Copy HTML + Download for staff. */
+/* Self-contained HTML page: copyable campaign name + subject, then preview +
+ * Copy HTML + Download. The all-caps labels are not part of the copied value. */
 function finalPage(d, email) {
   const nameSafe = (d.businessName || "ad").replace(/[^a-z0-9]+/gi, "_");
+  const mmdd = L.formatSendDate(d.sendDate);
+  const campaignName = `Promo Email ${d.businessName || ""}${mmdd ? " " + mmdd : ""}`.trim();
+  const previewText = `A message for Block Club readers from ${d.businessName || ""}`.trim();
   return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Finished email — ${escHtml(d.businessName)}</title>
 <style>
 body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif;margin:0;background:#f6f7f9;color:#1a1a2e}
 .wrap{max-width:680px;margin:0 auto;padding:24px}
 h1{font-size:20px;margin:0 0 4px}.sub{color:#6b7280;font-size:14px;margin:0 0 16px}
+.fields{margin-bottom:16px}
+.field{background:#fff;border:1px solid #e5e7eb;border-radius:10px;padding:10px 14px;margin-bottom:10px}
+.flabel{font-size:11px;font-weight:700;letter-spacing:.05em;color:#6b7280;margin-bottom:4px}
+.frow{display:flex;align-items:center;gap:10px}
+.fval{flex:1;font-size:15px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;word-break:break-word}
+.copybtn{background:#0f6b4f;color:#fff;border:none;border-radius:7px;padding:7px 12px;font-size:13px;font-weight:600;cursor:pointer;white-space:nowrap}
+.copybtn.sec{background:#fff;color:#1a1a2e;border:1px solid #e5e7eb}
 .steps{background:#fff;border:1px solid #e5e7eb;border-radius:10px;padding:14px 16px;font-size:14px;line-height:1.55;margin-bottom:16px}
 .steps ol{margin:6px 0 0;padding-left:20px}
 .btns{display:flex;gap:10px;align-items:center;margin-bottom:16px}
-button{background:#0f6b4f;color:#fff;border:none;border-radius:8px;padding:11px 18px;font-size:15px;font-weight:600;cursor:pointer}
-button.sec{background:#fff;color:#1a1a2e;border:1px solid #e5e7eb}
+button.big{background:#0f6b4f;color:#fff;border:none;border-radius:8px;padding:11px 18px;font-size:15px;font-weight:600;cursor:pointer}
+button.big.sec{background:#fff;color:#1a1a2e;border:1px solid #e5e7eb}
 #msg{color:#065f46;font-size:14px}
-iframe{width:100%;height:70vh;border:1px solid #e5e7eb;border-radius:10px;background:#fff}
+iframe{width:100%;height:64vh;border:1px solid #e5e7eb;border-radius:10px;background:#fff}
 #src{position:absolute;left:-9999px;top:-9999px}
 </style></head>
 <body><div class="wrap">
 <h1>Finished email — ${escHtml(d.businessName)}</h1>
 <p class="sub">Approved and ready to schedule.</p>
+
+<div class="fields">
+  <div class="field"><div class="flabel">CAMPAIGN NAME</div>
+    <div class="frow"><span class="fval" id="f_camp">${escHtml(campaignName)}</span><button class="copybtn" onclick="copyField('f_camp',this)">Copy</button></div></div>
+  <div class="field"><div class="flabel">SUBJECT LINE</div>
+    <div class="frow"><span class="fval" id="f_subj">${escHtml(d.subject || "")}</span><button class="copybtn" onclick="copyField('f_subj',this)">Copy</button></div></div>
+  <div class="field"><div class="flabel">PREVIEW TEXT</div>
+    <div class="frow"><span class="fval" id="f_prev">${escHtml(previewText)}</span><button class="copybtn" onclick="copyField('f_prev',this)">Copy</button></div></div>
+</div>
+
 <div class="steps"><b>To schedule in ActiveCampaign:</b>
 <ol>
+<li>Copy the <b>Campaign Name</b> and <b>Subject Line</b> above into the new campaign's fields.</li>
 <li>Click <b>Copy HTML</b> below.</li>
 <li>In ActiveCampaign: Campaigns → your master ad campaign → caret → <b>Duplicate</b>.</li>
 <li>Open the copy, choose the <b>Custom HTML</b> / source view, select all, and paste.</li>
 <li>Set the list to <b>Promotions</b>, then schedule or send.</li>
 </ol></div>
-<div class="btns"><button onclick="copyHtml()">Copy HTML</button><button class="sec" onclick="dl()">Download .html</button><span id="msg"></span></div>
+<div class="btns"><button class="big" onclick="copyHtml()">Copy HTML</button><button class="big sec" onclick="dl()">Download .html</button><span id="msg"></span></div>
 <iframe id="pv" title="Preview"></iframe>
 <textarea id="src">${escHtml(email)}</textarea>
 <script>
 var src=document.getElementById('src').value;
 var doc=document.getElementById('pv').contentDocument;doc.open();doc.write(src);doc.close();
+function flash(el,txt){var o=el.textContent;el.textContent=txt;setTimeout(function(){el.textContent=o;},1400);}
+function copyField(id,btn){var v=document.getElementById(id).textContent;navigator.clipboard.writeText(v).then(function(){flash(btn,'Copied!');},function(){var r=document.createRange();r.selectNode(document.getElementById(id));var s=getSelection();s.removeAllRanges();s.addRange(r);flash(btn,'Selected');});}
 function copyHtml(){navigator.clipboard.writeText(src).then(function(){document.getElementById('msg').textContent='Copied to clipboard!';},function(){var t=document.getElementById('src');t.style.position='static';t.style.left='0';t.focus();t.select();document.getElementById('msg').textContent='Selected — press Cmd/Ctrl+C to copy.';});}
 function dl(){var b=new Blob([src],{type:'text/html'});var a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='${nameSafe}.html';a.click();}
 </script>

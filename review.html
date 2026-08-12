@@ -113,12 +113,13 @@ function renderActions(){
         <button class="btn primary" onclick="unlockStaff()">Unlock</button>`;
       return;
     }
-    if(st==="staff_review" || st==="staff_final"){
-      const approveLabel = st==="staff_final" ? "Approve & send to ActiveCampaign" : "Approve → send for client approval";
+    if(st==="staff_review"){
       body.innerHTML = `
         <a class="btn secondary" href="/index.html?edit=${encodeURIComponent(id)}">Edit this draft</a>
-        <button class="btn primary" id="ap" onclick="staffApprove()">${approveLabel}</button>
-        <div class="note">${st==="staff_final"?"This is the final step — approving creates the sendable draft in ActiveCampaign.":"Approving notifies the ad rep to get client sign-off. Nothing is sent to ActiveCampaign yet."}</div>`;
+        <button class="btn primary" id="ap" onclick="staffApprove()">Approve &amp; finalize</button>
+        <div class="note">Approving finalizes the ad and posts the finished email to Slack for scheduling. Nothing is sent to readers automatically.</div>`;
+    }else if(st==="exported"){
+      body.innerHTML = `<div class="note">This ad is finalized and ready to schedule in ActiveCampaign.</div>`;
     }else{
       body.innerHTML = `<div class="note">This draft is in “${esc(st)}” and has no staff action right now.</div>`;
     }
@@ -128,15 +129,20 @@ function renderActions(){
   if(role==="client"){
     wrap.style.display="";
     if(st==="client_review"){
-      const editLink = `/index.html?edit=${encodeURIComponent(id)}&token=${encodeURIComponent(token)}`;
       body.innerHTML = `
         <button class="btn primary" id="ca" onclick="clientApprove()">Approve — looks great</button>
-        <a class="btn warn" href="${editLink}">Make revisions myself</a>
-        <div class="note">“Make revisions” opens your ad in the editor. When you save, your changes go to the Block Club team for a final check before scheduling.</div>`;
+        <button class="btn warn" id="rv" onclick="showRevise()">Request revisions</button>
+        <div id="reviseBox" style="display:none">
+          <label>What would you like changed?</label>
+          <textarea id="revText" placeholder="Describe the changes you'd like the Block Club team to make…"></textarea>
+          <button class="btn warn" id="rvSend" onclick="requestRevisions()">Send revision request</button>
+        </div>`;
+    }else if(st==="staff_review"){
+      body.innerHTML = `<div class="note">Thanks! Your response was received — the Block Club team is finalizing your ad. Nothing more to do here.</div>`;
     }else if(st==="exported"){
-      body.innerHTML = `<div class="note">This ad has been approved and sent to ActiveCampaign. Nothing further to do here.</div>`;
+      body.innerHTML = `<div class="note">This ad is finalized and scheduled by Block Club. Thank you!</div>`;
     }else{
-      body.innerHTML = `<div class="note">This draft is currently with Block Club staff (status: ${esc(st)}). You'll get a link when it's ready for your approval.</div>`;
+      body.innerHTML = `<div class="note">This draft is currently with Block Club staff (status: ${esc(st)}).</div>`;
     }
     return;
   }
@@ -148,14 +154,23 @@ function unlockStaff(){ staffCode = document.getElementById("sc").value.trim(); 
 async function staffApprove(){
   document.getElementById("ap").disabled=true;
   const j = await doAction("staff_approve", {});
-  if(j){ showMsg("ok", j.status==="exported" ? `Approved and exported to ActiveCampaign (campaign ${j.campaignId}).` : "Approved — ad rep notified for client approval."); await load(); }
+  if(j){ showMsg("ok","Approved — finalized and posted to Slack for scheduling."); await load(); }
   else document.getElementById("ap").disabled=false;
 }
 async function clientApprove(){
   document.getElementById("ca").disabled=true;
   const j = await doAction("client_approve", {});
-  if(j){ showMsg("ok","Approved! Your ad is being finalized for scheduling. Thank you."); await load(); }
+  if(j){ showMsg("ok","Approved! Sent to the Block Club team for final review. Thank you."); await load(); }
   else document.getElementById("ca").disabled=false;
+}
+function showRevise(){ document.getElementById("reviseBox").style.display=""; }
+async function requestRevisions(){
+  const note = document.getElementById("revText").value.trim();
+  if(!note){ showMsg("err","Please describe the changes you'd like."); return; }
+  document.getElementById("rvSend").disabled=true;
+  const j = await doAction("client_request_revisions", { note });
+  if(j){ showMsg("ok","Thanks — your revision request has been sent to the Block Club team."); await load(); }
+  else document.getElementById("rvSend").disabled=false;
 }
 
 if(!id){ document.getElementById("sub").textContent="Missing draft id."; }

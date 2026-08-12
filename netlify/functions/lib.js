@@ -20,7 +20,8 @@ const STYLE = {
 const FROM_NAME = "Block Club Partners";
 const REPLY_TO = "partnerships@blockclubchi.org";
 const DEFAULT_LIST_ID = "3";
-const ACTIVE_STATES = ["staff_review", "client_review", "revising", "staff_final"];
+// New flow: client reviews first, then staff. Both are "active" (in progress).
+const ACTIVE_STATES = ["client_review", "staff_review"];
 
 /* ---------- small helpers ---------- */
 function esc(s) {
@@ -115,11 +116,18 @@ function sanitizeDraftInput(p) {
   return {
     businessName: String(p.businessName || "").trim().slice(0, 120),
     subject: String(p.subject || "").trim().slice(0, 150),
+    sendDate: String(p.sendDate || "").trim().slice(0, 20), // YYYY-MM-DD (optional)
     accentColor: safeColor(p.accentColor),
     bannerLink: safeUrl(p.bannerLink),
     logoUrl: safeUrl(p.logoUrl),
     blocks: Array.isArray(p.blocks) ? p.blocks.slice(0, MAX_BLOCKS) : [],
   };
+}
+
+/* Format an optional YYYY-MM-DD send date as MM/DD (empty string if unset/bad). */
+function formatSendDate(s) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(s || "").trim());
+  return m ? `${m[2]}/${m[3]}` : "";
 }
 
 function plainText(d) {
@@ -263,5 +271,5 @@ module.exports = {
   esc, safeUrl, safeColor, genId, genToken, json, baseUrl,
   ACTIVE_STATES, FROM_NAME, REPLY_TO, DEFAULT_LIST_ID,
   saveDraft, loadDraft, listActive,
-  buildAdHtml, sanitizeDraftInput, assembleEmail, exportToAC, slack, lookupSendDate,
+  buildAdHtml, sanitizeDraftInput, formatSendDate, assembleEmail, exportToAC, slack, lookupSendDate,
 };

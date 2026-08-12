@@ -1,5 +1,5 @@
-/* Advertiser submission. Creates a stored draft in state `staff_review`
- * (nothing goes to ActiveCampaign yet) and posts the opening Slack notice. */
+/* Advertiser submission. Creates a stored draft in state `client_review`
+ * (client reviews first) and posts the opening Slack notice with the client link. */
 const L = require("./lib");
 
 exports.handler = async (event) => {
@@ -28,7 +28,7 @@ exports.handler = async (event) => {
   const draft = {
     id: L.genId(),
     token: L.genToken(),
-    status: "staff_review",
+    status: "client_review",
     revisionNote: "",
     createdAt: now,
     ...clean,
@@ -41,21 +41,23 @@ exports.handler = async (event) => {
     return L.json(500, { error: "Couldn't save the draft (storage): " + err.message });
   }
 
-  // Slack + sheet lookup are best-effort; never fail the submission on them.
+  const base = L.baseUrl(event);
+  const clientUrl = `${base}/review.html?id=${draft.id}&role=client&token=${draft.token}`;
+
+  // Slack is best-effort; never fail the submission on it.
   try {
-    const base = L.baseUrl(event);
-    const sendDate = await L.lookupSendDate(env, draft.businessName);
-    const dateLine = sendDate ? `\n:calendar: Scheduled send: *${sendDate}*` : "";
+    const dateStr = L.formatSendDate(draft.sendDate);
+    const dateLine = dateStr ? `\n:calendar: Target send: *${dateStr}*` : "";
     await L.slack(env,
-      `:inbox_tray: *Content draft received for ${draft.businessName}.*${dateLine}\nReview it, then approve or edit before anything goes to ActiveCampaign.`,
+      `:inbox_tray: *New ad submitted for ${draft.businessName}* — ready for client approval.${dateLine}\nSend the advertiser this link to review and approve (or request changes):`,
       [
-        { label: "Review & approve", url: `${base}/review.html?id=${draft.id}&role=staff`, style: "primary" },
-        { label: "Edit draft", url: `${base}/index.html?edit=${draft.id}` },
+        { label: "Open client approval", url: clientUrl, style: "primary" },
         { label: "Preview", url: `${base}/review.html?id=${draft.id}&role=view` },
       ]);
   } catch (err) {
     console.error("Slack notify failed (submission still saved):", err.message);
   }
 
-  return L.json(200, { ok: true, id: draft.id });
+  // Return the client link so the submitter can review/approve right away.
+  return L.json(200, { ok: true, id: draft.id, clientUrl });
 };

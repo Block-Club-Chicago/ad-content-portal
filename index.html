@@ -19,7 +19,7 @@
   .card{background:#fff;border:1px solid var(--line);border-radius:10px;padding:18px;margin-bottom:18px}
   .card h2{margin:0 0 12px;font-size:15px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted)}
   label{display:block;font-size:13px;font-weight:600;margin:10px 0 4px}
-  input[type=text],input[type=url],input[type=email],textarea,select{
+  input[type=text],input[type=url],input[type=email],input[type=date],textarea,select{
     width:100%;padding:9px 10px;border:1px solid var(--line);border-radius:6px;font-size:14px;font-family:inherit}
   textarea{min-height:90px;resize:vertical}
   input:focus,textarea:focus,select:focus{outline:2px solid var(--brand);outline-offset:0;border-color:transparent}
@@ -90,6 +90,9 @@
 
     <div class="card">
       <h2>Your info</h2>
+      <label>Target send date</label>
+      <input type="date" id="sendDate">
+      <div class="note" style="margin:0 0 6px">Optional — when you'd like this to go out. Block Club can set or adjust it.</div>
       <label>Business Name *</label>
       <input type="text" id="businessName" required maxlength="120">
       <div id="accessCodeWrap">
@@ -138,6 +141,7 @@
     </div>
 
     <button class="submit-btn" id="submitBtn" type="button" onclick="submitForm()">Submit for review</button>
+    <button class="submit-btn" id="approveBtn" type="button" style="display:none;background:var(--brand-dark);margin-top:10px" onclick="approveFinalize()">Approve &amp; finalize</button>
     <div class="note">Nothing is sent to readers directly — Block Club reviews every submission before scheduling.</div>
     <div class="msg" id="msg"></div>
   </form>
@@ -295,6 +299,7 @@ function currentDraft(){
   return {
     businessName: document.getElementById("businessName").value.trim(),
     subject: document.getElementById("subject").value.trim(),
+    sendDate: document.getElementById("sendDate").value,
     accentColor: document.getElementById("accentColor").value,
     bannerLink: document.getElementById("bannerLink").value.trim(),
     logoUrl,
@@ -370,6 +375,7 @@ async function loadDraftIntoForm(id, auth){
   editId = id; editAuth = auth; editStatus = d.status;
   document.getElementById("businessName").value = d.businessName||"";
   document.getElementById("subject").value = d.subject||"";
+  document.getElementById("sendDate").value = d.sendDate||"";
   document.getElementById("bannerLink").value = d.bannerLink||"";
   document.getElementById("accentColor").value = d.accentColor||"#e94c21";
   document.getElementById("accentHex").value = (d.accentColor||"#e94c21").toUpperCase();
@@ -378,15 +384,12 @@ async function loadDraftIntoForm(id, auth){
   blocks = (d.blocks||[]).map(b=>({ id:"b"+(++uid), type:b.type, data:b.data }));
   // switch UI into edit mode
   document.getElementById("accessCodeWrap").style.display="none";
-  const clientSelf = auth.token && d.status==="client_review";
   const banner = document.getElementById("editingBanner");
   banner.style.display="";
-  if(clientSelf){
-    banner.innerHTML = `You're editing your ad for <b>${esc(d.businessName)}</b>. Make your changes, then click <b>Save &amp; send for approval</b> — your revisions go to the Block Club team for a final check before scheduling.`;
-  }else{
-    banner.innerHTML = `Editing draft for <b>${esc(d.businessName)}</b> (status: ${esc(d.status)}). Changes are saved back to this draft — not sent anywhere.` + (d.revisionNote?`<br>Client's requested changes: <i>${esc(d.revisionNote)}</i>`:"");
-  }
-  document.getElementById("submitBtn").textContent = clientSelf ? "Save & send for approval" : "Save changes";
+  banner.innerHTML = `Editing draft for <b>${esc(d.businessName)}</b> (status: ${esc(d.status)}).` + (d.revisionNote?`<br><b>Client's requested changes:</b> <i>${esc(d.revisionNote)}</i>`:"");
+  document.getElementById("submitBtn").textContent = "Save changes";
+  // Staff editing a draft awaiting their review get an Approve & finalize button.
+  document.getElementById("approveBtn").style.display = (auth.staff && d.status==="staff_review") ? "" : "none";
   render();
 }
 
@@ -403,7 +406,6 @@ async function submitForm(){
     msg.className="msg err"; msg.textContent="Add at least one content block (image, headline, or text)."; return;
   }
   const btn = document.getElementById("submitBtn");
-  const clientSelfRevision = editId && editAuth && editAuth.token && editStatus === "client_review";
   btn.disabled=true; btn.textContent = editId ? "Saving…" : "Submitting…";
   try{
     let r;
@@ -421,33 +423,45 @@ async function submitForm(){
     let j = await r.json().catch(()=>({}));
     if(!r.ok) throw new Error(j.error||("Server error "+r.status));
 
-    // When a client edits their own draft (from their approval link), saving
-    // also sends it back to Block Club staff for final approval.
-    if(clientSelfRevision){
-      const r2 = await fetch(CONFIG.ACTION_URL,{
-        method:"POST", headers:{"Content-Type":"application/json"},
-        body: JSON.stringify({ id: editId, action:"client_submit_edits", token: editAuth.token })
-      });
-      const j2 = await r2.json().catch(()=>({}));
-      if(!r2.ok) throw new Error(j2.error||("Server error "+r2.status));
-      editStatus = "staff_final";
-      msg.className="msg ok";
-      msg.textContent="Your revisions have been sent to Block Club for final approval. Thank you!";
-      btn.textContent="Sent ✓";
-      return;
-    }
-
     msg.className="msg ok";
     if(editId){
-      msg.textContent="Changes saved. Return to the review page to approve when ready.";
+      msg.textContent="Changes saved.";
       btn.textContent="Saved ✓"; btn.disabled=false;
     }else{
-      msg.textContent="Submitted! Block Club will review your ad and follow up with you.";
+      // Client reviews first — give the submitter the approval link.
+      msg.innerHTML = "Submitted! Review and approve your ad here: " +
+        (j.clientUrl ? `<a href="${esc(j.clientUrl)}">Open approval page</a>` : "check your email for the link") +
+        ". Block Club will finalize it after your approval.";
       btn.textContent="Submitted ✓";
     }
   }catch(err){
     msg.className="msg err"; msg.textContent=(editId?"Save":"Submission")+" failed: "+err.message;
-    btn.disabled=false; btn.textContent = editId ? (clientSelfRevision?"Save & send for approval":"Save changes") : "Submit for review";
+    btn.disabled=false; btn.textContent = editId ? "Save changes" : "Submit for review";
+  }
+}
+
+/* Staff: save any edits, then approve & finalize (from the editor). */
+async function approveFinalize(){
+  if(!editId || !editAuth || !editAuth.staff) return;
+  const msg = document.getElementById("msg"); msg.className="msg";
+  const ab = document.getElementById("approveBtn"); ab.disabled=true; ab.textContent="Finalizing…";
+  try{
+    // save current edits first
+    let r = await fetch(CONFIG.DRAFT_URL,{ method:"POST", headers:{"Content-Type":"application/json"},
+      body: JSON.stringify({ id: editId, ...editAuth, ...payloadDraft() }) });
+    let j = await r.json().catch(()=>({}));
+    if(!r.ok) throw new Error(j.error||("Server error "+r.status));
+    // then finalize
+    r = await fetch(CONFIG.ACTION_URL,{ method:"POST", headers:{"Content-Type":"application/json"},
+      body: JSON.stringify({ id: editId, action:"staff_approve", staff: editAuth.staff }) });
+    j = await r.json().catch(()=>({}));
+    if(!r.ok) throw new Error(j.error||("Server error "+r.status));
+    msg.className="msg ok"; msg.textContent="Finalized! The finished email has been posted to Slack for scheduling.";
+    ab.textContent="Finalized ✓";
+    document.getElementById("submitBtn").style.display="none";
+  }catch(err){
+    msg.className="msg err"; msg.textContent="Finalize failed: "+err.message;
+    ab.disabled=false; ab.textContent="Approve & finalize";
   }
 }
 
