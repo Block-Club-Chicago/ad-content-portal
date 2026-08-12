@@ -1,32 +1,26 @@
 /* Workflow transitions. POST /action { id, action, staff|token, note }
  *
- *   action "staff_approve"  (staff): staff_review -> client_review
- *                                    staff_final  -> exported (+ AC draft)
- *   action "client_approve"     (token): client_review -> exported (+ AC draft)
- *   action "client_revise"      (token): client_review -> revising
- *   action "submit_revision"    (token): revising      -> staff_final (stores note)
- *   action "client_submit_edits"(token): client_review -> staff_final (client edited it directly)
+ *   staff_approve   (staff): staff_review -> client_review
+ *                            staff_final  -> exported (finished & ready to schedule)
+ *   client_approve  (token): client_review -> exported
+ *   client_revise   (token): client_review -> revising
+ *   client_submit_edits (token): client_review -> staff_final (client edited directly)
+ *   submit_revision (token): revising      -> staff_final (stores note)
  *
- * ActiveCampaign export happens only on the two transitions into `exported`.
+ * "Finalizing" no longer pushes to ActiveCampaign (AC's API can't attach a list
+ * on this account). Instead it marks the draft ready and posts a link to the
+ * finished-email page, where staff copy the HTML and paste it into a duplicate
+ * of the master campaign in AC.
  */
 const L = require("./lib");
 
-function needAC(env) {
-  for (const k of ["AC_BASE_URL", "AC_API_KEY", "AC_MASTER_CAMPAIGN_ID"])
-    if (!env[k]) return `Server not configured for export (${k} missing)`;
-  return null;
-}
-
 async function finalize(env, d, base) {
-  const acErr = needAC(env);
-  if (acErr) throw new Error(acErr);
-  const campaignId = await L.exportToAC(env, d);
-  d.status = "exported";
-  d.campaignId = campaignId;
+  d.status = "exported"; // terminal: finished & ready to schedule
+  d.finalizedAt = new Date().toISOString();
   await L.saveDraft(d);
   await L.slack(env,
-    `:white_check_mark: *${d.businessName} — Ready to schedule.* Draft created in ActiveCampaign (campaign ${campaignId}). Assign a list, pick a send time, and send.`);
-  return campaignId;
+    `:white_check_mark: *${d.businessName} — Ready to schedule.* The finished email is ready. Open it, copy the HTML, then in ActiveCampaign duplicate the master ad campaign, paste the HTML into the copy, set the Promotions list, and schedule.`,
+    [{ label: "Open finished email", url: `${base}/.netlify/functions/draft?finalpage=1&id=${d.id}&token=${d.token}`, style: "primary" }]);
 }
 
 exports.handler = async (event) => {
@@ -56,18 +50,15 @@ exports.handler = async (event) => {
             ]);
           return L.json(200, { ok: true, status: d.status });
         }
-        if (d.status === "staff_final") {
-          const campaignId = await finalize(env, d, base);
-          return L.json(200, { ok: true, status: "exported", campaignId });
-        }
+        if (d.status === "staff_final") { await finalize(env, d, base); return L.json(200, { ok: true, status: "exported" }); }
         return L.json(409, { error: `Cannot approve from state ${d.status}` });
       }
 
       case "client_approve": {
         if (!isToken) return L.json(403, { error: "Invalid link" });
         if (d.status !== "client_review") return L.json(409, { error: `Cannot approve from state ${d.status}` });
-        const campaignId = await finalize(env, d, base);
-        return L.json(200, { ok: true, status: "exported", campaignId });
+        await finalize(env, d, base);
+        return L.json(200, { ok: true, status: "exported" });
       }
 
       case "client_revise": {
@@ -84,7 +75,7 @@ exports.handler = async (event) => {
         d.status = "staff_final";
         await L.saveDraft(d);
         await L.slack(env,
-          `:pencil2: *${d.businessName}* — the client edited their draft directly. Review the changes and approve to send it to ActiveCampaign.`,
+          `:pencil2: *${d.businessName}* — the client edited their draft directly. Review the changes and approve to finalize.`,
           [
             { label: "Review & approve", url: `${base}/review.html?id=${d.id}&role=staff`, style: "primary" },
             { label: "Preview", url: `${base}/review.html?id=${d.id}&role=view` },
@@ -99,7 +90,7 @@ exports.handler = async (event) => {
         d.status = "staff_final";
         await L.saveDraft(d);
         await L.slack(env,
-          `:pencil2: *${d.businessName}* — client requested revisions:\n>${(d.revisionNote || "(no details)").replace(/\n/g, "\n>")}\n\nMake the edits, then approve to send it to ActiveCampaign.`,
+          `:pencil2: *${d.businessName}* — client requested revisions:\n>${(d.revisionNote || "(no details)").replace(/\n/g, "\n>")}\n\nMake the edits, then approve to finalize.`,
           [
             { label: "Edit & approve", url: `${base}/review.html?id=${d.id}&role=staff`, style: "primary" },
             { label: "Preview", url: `${base}/review.html?id=${d.id}&role=view` },
