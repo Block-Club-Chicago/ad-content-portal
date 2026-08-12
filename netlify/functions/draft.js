@@ -9,9 +9,9 @@
  */
 const L = require("./lib");
 
-// Only staff edit: while making requested revisions, and during final review.
-// Clients approve or request revisions (they don't edit the draft directly).
-const EDITABLE_BY = { staff: ["staff_revising", "staff_review"], token: [] };
+// Staff can edit while revising, during final review, and even after it's been
+// finalized (to update a finished email). Clients don't edit drafts directly.
+const EDITABLE_BY = { staff: ["staff_revising", "staff_review", "exported"], token: [] };
 
 function authOK(env, d, q) {
   // Staff password protection removed: a valid client token is "token",

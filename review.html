@@ -118,7 +118,10 @@ function renderActions(){
         <button class="btn primary" id="ap" onclick="staffApprove()">Approve &amp; finalize</button>
         <div class="note">Approving finalizes the ad and posts the finished email to Slack for scheduling. Nothing is sent to readers automatically.</div>`;
     }else if(st==="exported"){
-      body.innerHTML = `<div class="note">This ad is finalized and ready to schedule in ActiveCampaign.</div>`;
+      body.innerHTML = `
+        <a class="btn secondary" href="/index.html?edit=${encodeURIComponent(id)}">Edit this draft</a>
+        <button class="btn primary" id="ap" onclick="staffApprove()">Re-finalize</button>
+        <div class="note">This ad is finalized. You can still edit it and re-finalize to update the finished email.</div>`;
     }else{
       body.innerHTML = `<div class="note">This draft is in “${esc(st)}” and has no staff action right now.</div>`;
     }

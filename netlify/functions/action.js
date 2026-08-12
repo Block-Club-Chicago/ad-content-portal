@@ -81,7 +81,8 @@ exports.handler = async (event) => {
 
       case "staff_approve": {
         if (!isStaff) return L.json(403, { error: "Staff code required" });
-        if (d.status !== "staff_review") return L.json(409, { error: `Cannot approve from state ${d.status}` });
+        // Allow from final review, or re-finalizing an already-finished email.
+        if (d.status !== "staff_review" && d.status !== "exported") return L.json(409, { error: `Cannot finalize from state ${d.status}` });
         await finalize(env, d, base);
         return L.json(200, { ok: true, status: "exported" });
       }

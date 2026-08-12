@@ -416,6 +416,7 @@ async function loadDraftIntoForm(id, auth){
   const ab = document.getElementById("approveBtn");
   if(auth.staff && d.status==="staff_review"){ ab.style.display=""; ab.textContent="Approve & finalize"; ab.dataset.mode="finalize"; }
   else if(auth.staff && d.status==="staff_revising"){ ab.style.display=""; ab.textContent="Submit revision for review"; ab.dataset.mode="revision"; }
+  else if(auth.staff && d.status==="exported"){ ab.style.display=""; ab.textContent="Re-finalize (update finished email)"; ab.dataset.mode="finalize"; }
   else { ab.style.display="none"; }
   render();
 }
