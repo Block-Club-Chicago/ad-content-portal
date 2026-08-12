@@ -246,15 +246,19 @@ async function exportToAC(env, d) {
   return campaignId;
 }
 
-/* ---------- Slack ---------- */
+/* ---------- Slack ----------
+ * Links are rendered as plain mrkdwn hyperlinks (<url|label>), NOT Block Kit
+ * buttons. Buttons are interactive components and make Slack ping an app
+ * "interactivity URL" we don't run; plain links avoid that entirely. */
 async function slack(env, text, buttons) {
   if (!env.SLACK_WEBHOOK_URL) return;
-  const blocks = [{ type: "section", text: { type: "mrkdwn", text } }];
+  let blockText = text;
   if (buttons && buttons.length)
-    blocks.push({ type: "actions", elements: buttons.map((b) => ({ type: "button", text: { type: "plain_text", text: b.label }, url: b.url, style: b.style })) });
+    blockText += "\n\n" + buttons.map((b) => `<${b.url}|${b.label}>`).join("   ·   ");
+  const fallback = text.replace(/<!here>/g, "@here").replace(/[*_>`|]/g, "");
   await fetch(env.SLACK_WEBHOOK_URL, {
     method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ text: text.replace(/[*_>`]/g, ""), blocks }),
+    body: JSON.stringify({ text: fallback, blocks: [{ type: "section", text: { type: "mrkdwn", text: blockText } }] }),
   }).catch((e) => console.error("Slack post failed:", e.message));
 }
 
