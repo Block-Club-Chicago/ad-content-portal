@@ -7,7 +7,7 @@
  * campaign_create) using the deployed master-template.html for the chrome.
  */
 
-const MAX_BLOCKS = 25;
+const MAX_BLOCKS = 100;
 const URL_RE = /^https?:\/\/[^\s"'<>]+$/i;
 
 const STYLE = {
@@ -94,8 +94,9 @@ function linkifyEmails(escaped, accent) {
 
 function buildAdHtml(blocks, s, primary, logo) {
   const F = s.fontFamily;
+  const lw = s.logoWidth || 180;
   const logoRow = logo
-    ? `<tr><td align="center" style="Margin:0;padding:15px 20px 10px;font-size:0px;"><a target="_blank" href="${esc(primary)}"><img src="${esc(logo)}" alt="" width="180" style="display:block;border:0;outline:none;max-width:180px;height:auto;"></a></td></tr>`
+    ? `<tr><td align="center" style="Margin:0;padding:15px 20px 10px;font-size:0px;"><a target="_blank" href="${esc(primary)}"><img src="${esc(logo)}" alt="" width="${lw}" style="display:block;border:0;outline:none;max-width:${lw}px;height:auto;margin:0 auto;"></a></td></tr>`
     : "";
   const rows = (blocks || []).slice(0, MAX_BLOCKS).map((b) => {
     const d = b.data || {};
@@ -105,8 +106,11 @@ function buildAdHtml(blocks, s, primary, logo) {
       const img = `<img class="adapt-img" src="${esc(url)}" alt="" width="550" style="display:block;width:100%;max-width:550px;height:auto;border:0;outline:none;">`;
       return `<tr><td align="center" style="padding:10px 0;Margin:0;font-size:0px;">${link ? `<a target="_blank" href="${esc(link)}">${img}</a>` : img}</td></tr>`;
     }
-    if (b.type === "headline" && d.text)
-      return `<tr><td align="center" style="Margin:0;padding:10px 20px;"><h1 style="Margin:0;line-height:1.3;mso-line-height-rule:exactly;font-family:${F};font-size:${s.headlineSize}px;font-weight:bold;color:${s.textColor};">${esc(d.text)}</h1></td></tr>`;
+    if (b.type === "headline" && d.text) {
+      const hlink = safeUrl(d.linkUrl);
+      const htext = hlink ? `<a href="${esc(hlink)}" target="_blank" style="color:${s.textColor};text-decoration:none;">${esc(d.text)}</a>` : esc(d.text);
+      return `<tr><td align="center" style="Margin:0;padding:10px 20px;"><h1 style="Margin:0;line-height:1.3;mso-line-height-rule:exactly;font-family:${F};font-size:${s.headlineSize}px;font-weight:bold;color:${s.textColor};">${htext}</h1></td></tr>`;
+    }
     if (b.type === "text" && d.text) {
       const paras = String(d.text).split(/\n\s*\n/).map((p) =>
         `<p style="Margin:0;mso-line-height-rule:exactly;font-family:${F};line-height:24px;color:${s.textColor};font-size:16px;">${linkifyEmails(esc(p), s.accent).replace(/\n/g, "<br>")}</p>`
@@ -115,7 +119,7 @@ function buildAdHtml(blocks, s, primary, logo) {
     }
     if (b.type === "button" && d.text) {
       const link = safeUrl(d.url) || primary; if (!link) return "";
-      return `<tr><td align="center" style="Margin:0;padding:10px 20px 20px;"><span style="border-width:0px;background:${s.accent};display:inline-block;border-radius:3px;"><a href="${esc(link)}" target="_blank" style="text-decoration:none;mso-line-height-rule:exactly;color:${s.buttonTextColor};font-size:18px;display:inline-block;background:${s.accent};border-radius:3px;font-family:${F};font-weight:bold;line-height:22px;text-align:center;padding:10px 15px;">${esc(d.text)}</a></span></td></tr>`;
+      return `<tr><td align="center" style="Margin:0;padding:10px 20px 20px;"><span style="border-width:0px;background:${s.accent};display:block;border-radius:3px;"><a href="${esc(link)}" target="_blank" style="text-decoration:none;mso-line-height-rule:exactly;color:${s.buttonTextColor};font-size:18px;display:block;background:${s.accent};border-radius:3px;font-family:${F};font-weight:bold;line-height:22px;text-align:center;padding:12px 15px;">${esc(d.text)}</a></span></td></tr>`;
     }
     if (b.type === "links" && Array.isArray(d.links)) {
       const ls = d.links.filter((l) => safeUrl(l.url)); if (!ls.length) return "";
@@ -135,14 +139,22 @@ function sanitizeDraftInput(p) {
     accentColor: safeColor(p.accentColor),
     bannerLink: safeUrl(p.bannerLink),
     logoUrl: safeUrl(p.logoUrl),
+    logoWidth: Math.min(550, Math.max(80, parseInt(p.logoWidth, 10) || 180)), // 80–550px
     blocks: Array.isArray(p.blocks) ? p.blocks.slice(0, MAX_BLOCKS) : [],
   };
 }
 
-/* Format an optional YYYY-MM-DD send date as MM/DD (empty string if unset/bad). */
+/* Format an optional YYYY-MM-DD send date as M/D/YY, no leading zeros
+ * (e.g. "8/19/26"). Empty string if unset/bad. */
 function formatSendDate(s) {
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(s || "").trim());
-  return m ? `${m[2]}/${m[3]}` : "";
+  return m ? `${Number(m[2])}/${Number(m[3])}/${m[1].slice(2)}` : "";
+}
+
+/* Capitalize the first letter of every word (articles included), preserving
+ * the rest of each word so acronyms/brand casing survive. */
+function titleCase(s) {
+  return String(s || "").replace(/\S+/g, (w) => w.charAt(0).toUpperCase() + w.slice(1));
 }
 
 function plainText(d) {
@@ -158,7 +170,7 @@ function plainText(d) {
 }
 
 async function assembleEmail(d) {
-  const s = { ...STYLE, accent: safeColor(d.accentColor) };
+  const s = { ...STYLE, accent: safeColor(d.accentColor), logoWidth: d.logoWidth || 180 };
   const primary = safeUrl(d.bannerLink);
   const adHtml = buildAdHtml(d.blocks, s, primary, safeUrl(d.logoUrl));
 
@@ -290,5 +302,5 @@ module.exports = {
   esc, safeUrl, safeColor, genId, genToken, json, baseUrl,
   ACTIVE_STATES, FROM_NAME, REPLY_TO, DEFAULT_LIST_ID,
   saveDraft, loadDraft, listActive, listRecent,
-  buildAdHtml, sanitizeDraftInput, formatSendDate, assembleEmail, exportToAC, slack, lookupSendDate,
+  buildAdHtml, sanitizeDraftInput, formatSendDate, titleCase, assembleEmail, exportToAC, slack, lookupSendDate,
 };

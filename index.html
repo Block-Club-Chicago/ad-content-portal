@@ -115,6 +115,13 @@
       <input type="url" id="bannerLink" required placeholder="https://your-website.com">
       <label>Logo (optional)</label>
       <div class="drop" id="drop-logo" onclick="pickLogo()">Click to upload your logo &mdash; shown below the banner, linked to your destination link</div>
+      <label>Logo size</label>
+      <select id="logoWidth" onchange="renderPreview()">
+        <option value="120">Small</option>
+        <option value="180" selected>Medium</option>
+        <option value="280">Large</option>
+        <option value="400">Extra large</option>
+      </select>
     </div>
 
     <div class="card">
@@ -141,6 +148,7 @@
 
     <button class="submit-btn" id="submitBtn" type="button" onclick="submitForm()">Submit for review</button>
     <button class="submit-btn" id="approveBtn" type="button" style="display:none;background:var(--brand-dark);margin-top:10px" onclick="staffAction()">Approve &amp; finalize</button>
+    <button class="submit-btn" id="sendClientBtn" type="button" style="display:none;background:#b45309;margin-top:10px" onclick="sendToClient()">Send to client for approval</button>
     <div class="note">Nothing is sent to readers directly — Block Club reviews every submission before scheduling.</div>
     <div class="msg" id="msg"></div>
   </form>
@@ -175,7 +183,7 @@ let editStatus = null;    // status of the draft being edited
 
 const DEFAULTS = {
   image:   () => ({ url:"", linkUrl:"" }),
-  headline:() => ({ text:"Your headline here" }),
+  headline:() => ({ text:"Your headline here", linkUrl:"" }),
   text:    () => ({ text:"" }),
   button:  () => ({ text:"Learn more", url:"" }),
   links:   () => ({ links:[{label:"",url:""}] })
@@ -205,7 +213,9 @@ function blockEditor(b){
       ${d.url?`<img src="${esc(d.url)}">Click to replace`:"Click to upload an image (max "+CONFIG.MAX_IMAGE_MB+" MB)"}
     </div>
     <label>Link when clicked (optional — defaults to your destination link)</label><input type="url" placeholder="https://" value="${esc(d.linkUrl)}" oninput="upd('${b.id}','linkUrl',this.value)">`;
-  if(b.type==="headline") return `<label>Headline</label><input type="text" maxlength="140" value="${esc(d.text)}" oninput="upd('${b.id}','text',this.value)">`;
+  if(b.type==="headline") return `
+    <label>Headline</label><input type="text" maxlength="140" value="${esc(d.text)}" oninput="upd('${b.id}','text',this.value)">
+    <label>Link when clicked (optional)</label><input type="url" placeholder="https://" value="${esc(d.linkUrl||"")}" oninput="upd('${b.id}','linkUrl',this.value)">`;
   if(b.type==="text") return `<label>Text (blank line = new paragraph)</label><textarea oninput="upd('${b.id}','text',this.value)">${esc(d.text)}</textarea>`;
   if(b.type==="button") return `
     <label>Button label</label><input type="text" maxlength="60" value="${esc(d.text)}" oninput="upd('${b.id}','text',this.value)">
@@ -303,6 +313,7 @@ function currentDraft(){
     accentColor: document.getElementById("accentColor").value,
     bannerLink: document.getElementById("bannerLink").value.trim(),
     logoUrl,
+    logoWidth: parseInt(document.getElementById("logoWidth").value, 10) || 180,
     blocks
   };
 }
@@ -317,6 +328,7 @@ function payloadDraft(){
   d.blocks = (d.blocks||[]).map(b=>{
     const nb = { type:b.type, data:{ ...b.data } };
     if(nb.type==="image" && nb.data.linkUrl) nb.data.linkUrl = normUrl(nb.data.linkUrl);
+    if(nb.type==="headline" && nb.data.linkUrl) nb.data.linkUrl = normUrl(nb.data.linkUrl);
     if(nb.type==="button" && nb.data.url) nb.data.url = normUrl(nb.data.url);
     if(nb.type==="links" && Array.isArray(nb.data.links)) nb.data.links = nb.data.links.map(l=>({ label:l.label, url:normUrl(l.url) }));
     return nb;
@@ -403,6 +415,7 @@ async function loadDraftIntoForm(id, auth){
   document.getElementById("bannerLink").value = d.bannerLink||"";
   document.getElementById("accentColor").value = d.accentColor||"#e94c21";
   document.getElementById("accentHex").value = (d.accentColor||"#e94c21").toUpperCase();
+  document.getElementById("logoWidth").value = String(d.logoWidth||180);
   logoUrl = d.logoUrl||"";
   document.getElementById("drop-logo").innerHTML = logoUrl ? `<img src="${esc(logoUrl)}">Click to replace` : "Click to upload your logo — shown below the banner, linked to your destination link";
   blocks = (d.blocks||[]).map(b=>({ id:"b"+(++uid), type:b.type, data:b.data }));
@@ -418,6 +431,9 @@ async function loadDraftIntoForm(id, auth){
   else if(auth.staff && d.status==="staff_revising"){ ab.style.display=""; ab.textContent="Submit revision for review"; ab.dataset.mode="revision"; }
   else if(auth.staff && d.status==="exported"){ ab.style.display=""; ab.textContent="Re-finalize (update finished email)"; ab.dataset.mode="finalize"; }
   else { ab.style.display="none"; }
+  // Staff can bounce a draft back to the client for another approval round.
+  document.getElementById("sendClientBtn").style.display =
+    (auth.staff && ["staff_revising","staff_review","exported"].includes(d.status)) ? "" : "none";
   render();
 }
 
@@ -465,6 +481,29 @@ async function submitForm(){
   }catch(err){
     msg.className="msg err"; msg.textContent=(editId?"Save":"Submission")+" failed: "+err.message;
     btn.disabled=false; btn.textContent = editId ? "Save changes" : "Submit for review";
+  }
+}
+
+/* Staff: save edits, then bounce the draft back to the client for approval. */
+async function sendToClient(){
+  if(!editId || !editAuth || !editAuth.staff) return;
+  const msg = document.getElementById("msg"); msg.className="msg";
+  const b = document.getElementById("sendClientBtn"); b.disabled=true; b.textContent="Sending…";
+  try{
+    let r = await fetch(CONFIG.DRAFT_URL,{ method:"POST", headers:{"Content-Type":"application/json"},
+      body: JSON.stringify({ id: editId, ...editAuth, ...payloadDraft() }) });
+    let j = await r.json().catch(()=>({}));
+    if(!r.ok) throw new Error(j.error||("Server error "+r.status));
+    r = await fetch(CONFIG.ACTION_URL,{ method:"POST", headers:{"Content-Type":"application/json"},
+      body: JSON.stringify({ id: editId, action:"return_to_client", staff: editAuth.staff }) });
+    j = await r.json().catch(()=>({}));
+    if(!r.ok) throw new Error(j.error||("Server error "+r.status));
+    editStatus="client_review";
+    msg.className="msg ok"; msg.textContent="Sent to the client for approval — their link has been posted to Slack.";
+    b.textContent="Sent ✓";
+  }catch(err){
+    msg.className="msg err"; msg.textContent="Send failed: "+err.message;
+    b.disabled=false; b.textContent="Send to client for approval";
   }
 }
 

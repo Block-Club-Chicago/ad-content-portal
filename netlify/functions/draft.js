@@ -89,8 +89,9 @@ async function route(event) {
  * Copy HTML + Download. The all-caps labels are not part of the copied value. */
 function finalPage(d, email) {
   const nameSafe = (d.businessName || "ad").replace(/[^a-z0-9]+/gi, "_");
-  const mmdd = L.formatSendDate(d.sendDate);
-  const campaignName = `Promo Email ${d.businessName || ""}${mmdd ? " " + mmdd : ""}`.trim();
+  const dateStr = L.formatSendDate(d.sendDate);
+  const campaignName = `Promo Email ${d.businessName || ""}${dateStr ? " " + dateStr : ""}`.trim();
+  const subjectLine = L.titleCase(d.subject || "");
   const previewText = `A message for Block Club readers from ${d.businessName || ""}`.trim();
   return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Finished email — ${escHtml(d.businessName)}</title>
 <style>
@@ -121,18 +122,18 @@ iframe{width:100%;height:64vh;border:1px solid #e5e7eb;border-radius:10px;backgr
   <div class="field"><div class="flabel">CAMPAIGN NAME</div>
     <div class="frow"><span class="fval" id="f_camp">${escHtml(campaignName)}</span><button class="copybtn" onclick="copyField('f_camp',this)">Copy</button></div></div>
   <div class="field"><div class="flabel">SUBJECT LINE</div>
-    <div class="frow"><span class="fval" id="f_subj">${escHtml(d.subject || "")}</span><button class="copybtn" onclick="copyField('f_subj',this)">Copy</button></div></div>
+    <div class="frow"><span class="fval" id="f_subj">${escHtml(subjectLine)}</span><button class="copybtn" onclick="copyField('f_subj',this)">Copy</button></div></div>
   <div class="field"><div class="flabel">PREVIEW TEXT</div>
     <div class="frow"><span class="fval" id="f_prev">${escHtml(previewText)}</span><button class="copybtn" onclick="copyField('f_prev',this)">Copy</button></div></div>
 </div>
 
-<div class="steps"><b>To schedule in ActiveCampaign:</b>
+<div class="steps"><b>To schedule in ActiveCampaign (build a new campaign from scratch):</b>
 <ol>
-<li>Copy the <b>Campaign Name</b> and <b>Subject Line</b> above into the new campaign's fields.</li>
-<li>Click <b>Copy HTML</b> below.</li>
-<li>In ActiveCampaign: Campaigns → your master ad campaign → caret → <b>Duplicate</b>.</li>
-<li>Open the copy, choose the <b>Custom HTML</b> / source view, select all, and paste.</li>
-<li>Set the list to <b>Promotions</b>, then schedule or send.</li>
+<li>In ActiveCampaign: <b>Campaigns → Create a campaign</b>. Paste the <b>Campaign Name</b> above; choose type <b>Standard</b>.</li>
+<li>Pick the <b>Promotions</b> list, then continue.</li>
+<li>For the design, choose <b>Start from scratch → Custom HTML</b> (do not duplicate an existing campaign).</li>
+<li>Click <b>Copy HTML</b> below, then paste it into the Custom HTML editor.</li>
+<li>Set the <b>Subject Line</b> and <b>Preview Text</b> above (copy each), confirm the sender, then schedule or send.</li>
 </ol></div>
 <div class="btns"><button class="big" onclick="copyHtml()">Copy HTML</button><button class="big sec" onclick="dl()">Download .html</button><span id="msg"></span></div>
 <iframe id="pv" title="Preview"></iframe>

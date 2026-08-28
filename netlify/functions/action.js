@@ -87,6 +87,22 @@ exports.handler = async (event) => {
         return L.json(200, { ok: true, status: "exported" });
       }
 
+      case "return_to_client": {
+        if (!isStaff) return L.json(403, { error: "Staff code required" });
+        // Bounce back to the client for another approval round (any staff/finished state).
+        if (!["staff_revising", "staff_review", "exported"].includes(d.status))
+          return L.json(409, { error: `Cannot send to client from state ${d.status}` });
+        d.status = "client_review";
+        await L.saveDraft(d);
+        await L.slack(env,
+          `:arrow_left: *${d.businessName}* — sent back to the client for approval. Share this link with them:`,
+          [
+            { label: "Open client approval", url: `${base}/review.html?id=${d.id}&role=client&token=${d.token}` },
+            { label: "Preview", url: `${base}/review.html?id=${d.id}&role=view` },
+          ]);
+        return L.json(200, { ok: true, status: d.status });
+      }
+
       default:
         return L.json(400, { error: "Unknown action" });
     }

@@ -107,21 +107,25 @@ function renderActions(){
 
   if(role==="staff"){
     wrap.style.display="";
+    const sendClient = `<button class="btn warn" onclick="staffReturnToClient()">Send to client for approval</button>`;
     if(st==="staff_revising"){
       body.innerHTML = `
         <a class="btn secondary" href="/index.html?edit=${encodeURIComponent(id)}">Edit this draft</a>
         <button class="btn primary" id="ap" onclick="staffSubmitRevision()">Submit revision for review</button>
-        <div class="note">Make the client's requested changes in the editor, then submit for a final staff review.</div>`;
+        ${sendClient}
+        <div class="note">Make the client's requested changes in the editor, then submit for a final staff review — or send it back to the client for another approval round.</div>`;
     }else if(st==="staff_review"){
       body.innerHTML = `
         <a class="btn secondary" href="/index.html?edit=${encodeURIComponent(id)}">Edit this draft</a>
         <button class="btn primary" id="ap" onclick="staffApprove()">Approve &amp; finalize</button>
-        <div class="note">Approving finalizes the ad and posts the finished email to Slack for scheduling. Nothing is sent to readers automatically.</div>`;
+        ${sendClient}
+        <div class="note">Approve to finalize and post the finished email to Slack, or send back to the client for another round.</div>`;
     }else if(st==="exported"){
       body.innerHTML = `
         <a class="btn secondary" href="/index.html?edit=${encodeURIComponent(id)}">Edit this draft</a>
         <button class="btn primary" id="ap" onclick="staffApprove()">Re-finalize</button>
-        <div class="note">This ad is finalized. You can still edit it and re-finalize to update the finished email.</div>`;
+        ${sendClient}
+        <div class="note">This ad is finalized. You can still edit and re-finalize, or send it back to the client.</div>`;
     }else{
       body.innerHTML = `<div class="note">This draft is in “${esc(st)}” and has no staff action right now.</div>`;
     }
@@ -136,7 +140,8 @@ function renderActions(){
         <button class="btn warn" id="rv" onclick="showRevise()">Request revisions</button>
         <div id="reviseBox" style="display:none">
           <label>What would you like changed?</label>
-          <textarea id="revText" placeholder="Describe the changes you'd like the Block Club team to make…"></textarea>
+          <div class="note" style="margin:2px 0 6px"><b>Please include every change you'd like in one request</b> so we can make them all in a single round and avoid back-and-forth.</div>
+          <textarea id="revText" placeholder="List all the changes you'd like the Block Club team to make…"></textarea>
           <button class="btn warn" id="rvSend" onclick="requestRevisions()">Send revision request</button>
         </div>`;
     }else if(st==="staff_review"){
@@ -162,6 +167,10 @@ async function staffSubmitRevision(){
   const j = await doAction("staff_submit_revision", {});
   if(j){ showMsg("ok","Revision submitted for staff review."); await load(); }
   else document.getElementById("ap").disabled=false;
+}
+async function staffReturnToClient(){
+  const j = await doAction("return_to_client", {});
+  if(j){ showMsg("ok","Sent back to the client for approval — link posted to Slack."); await load(); }
 }
 async function clientApprove(){
   document.getElementById("ca").disabled=true;

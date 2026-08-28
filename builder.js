@@ -28,8 +28,9 @@
 
   function buildAdHtml(blocks, s, primary, logo) {
     const F = s.fontFamily;
+    const lw = s.logoWidth || 180;
     const logoRow = logo
-      ? `<tr><td align="center" style="Margin:0;padding:15px 20px 10px;font-size:0px;"><a target="_blank" href="${esc(primary)}"><img src="${esc(logo)}" alt="" width="180" style="display:block;border:0;outline:none;max-width:180px;height:auto;"></a></td></tr>`
+      ? `<tr><td align="center" style="Margin:0;padding:15px 20px 10px;font-size:0px;"><a target="_blank" href="${esc(primary)}"><img src="${esc(logo)}" alt="" width="${lw}" style="display:block;border:0;outline:none;max-width:${lw}px;height:auto;margin:0 auto;"></a></td></tr>`
       : "";
     const rows = (blocks || []).map((b) => {
       const d = b.data || {};
@@ -38,8 +39,10 @@
         const img = `<img class="adapt-img" src="${esc(d.url)}" alt="" width="550" style="display:block;width:100%;max-width:550px;height:auto;border:0;outline:none;">`;
         return `<tr><td align="center" style="padding:10px 0;Margin:0;font-size:0px;">${link ? `<a target="_blank" href="${esc(link)}">${img}</a>` : img}</td></tr>`;
       }
-      if (b.type === "headline" && d.text)
-        return `<tr><td align="center" style="Margin:0;padding:10px 20px;"><h1 style="Margin:0;line-height:1.3;mso-line-height-rule:exactly;font-family:${F};font-size:${s.headlineSize}px;font-weight:bold;color:${s.textColor};">${esc(d.text)}</h1></td></tr>`;
+      if (b.type === "headline" && d.text) {
+        const htext = d.linkUrl ? `<a href="${esc(d.linkUrl)}" target="_blank" style="color:${s.textColor};text-decoration:none;">${esc(d.text)}</a>` : esc(d.text);
+        return `<tr><td align="center" style="Margin:0;padding:10px 20px;"><h1 style="Margin:0;line-height:1.3;mso-line-height-rule:exactly;font-family:${F};font-size:${s.headlineSize}px;font-weight:bold;color:${s.textColor};">${htext}</h1></td></tr>`;
+      }
       if (b.type === "text" && d.text) {
         const paras = String(d.text).split(/\n\s*\n/).map((p) =>
           `<p style="Margin:0;mso-line-height-rule:exactly;font-family:${F};line-height:24px;color:${s.textColor};font-size:16px;">${linkifyEmails(esc(p), s.accent).replace(/\n/g, "<br>")}</p>`
@@ -49,7 +52,7 @@
       if (b.type === "button" && d.text) {
         const link = d.url || primary;
         if (!link) return "";
-        return `<tr><td align="center" style="Margin:0;padding:10px 20px 20px;"><span style="border-width:0px;background:${s.accent};display:inline-block;border-radius:3px;"><a href="${esc(link)}" target="_blank" style="text-decoration:none;mso-line-height-rule:exactly;color:${s.buttonTextColor};font-size:18px;display:inline-block;background:${s.accent};border-radius:3px;font-family:${F};font-weight:bold;line-height:22px;text-align:center;padding:10px 15px;">${esc(d.text)}</a></span></td></tr>`;
+        return `<tr><td align="center" style="Margin:0;padding:10px 20px 20px;"><span style="border-width:0px;background:${s.accent};display:block;border-radius:3px;"><a href="${esc(link)}" target="_blank" style="text-decoration:none;mso-line-height-rule:exactly;color:${s.buttonTextColor};font-size:18px;display:block;background:${s.accent};border-radius:3px;font-family:${F};font-weight:bold;line-height:22px;text-align:center;padding:12px 15px;">${esc(d.text)}</a></span></td></tr>`;
       }
       if (b.type === "links" && Array.isArray(d.links)) {
         const ls = d.links.filter((l) => l.url);
@@ -61,16 +64,21 @@
     return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background-color:${s.bgColor};">${logoRow}${rows}</table>`;
   }
 
+  function titleCase(str) {
+    return String(str || "").replace(/\S+/g, function (w) { return w.charAt(0).toUpperCase() + w.slice(1); });
+  }
+
   // Full in-browser preview (chrome + ad content) for a draft object.
   function previewDocHtml(draft) {
     const s = styleFromAccent(draft.accentColor);
+    s.logoWidth = draft.logoWidth || 180;
     const bizName = (draft.businessName || "").trim() || "[Your Business]";
     const primary = (draft.bannerLink || "").trim();
     const font = "helvetica,'helvetica neue',arial,verdana,sans-serif";
     return `<body style="margin:0;background:#eeeeee;padding:12px 10px;">
       <div style="max-width:550px;margin:0 auto 8px;font:12px/1.4 Arial;color:#666;">
         <b>From:</b> Block Club Partners &lt;partnerships@blockclubchi.org&gt;<br>
-        <b>Subject:</b> ${esc(draft.subject) || "<i>(subject line)</i>"}<br>
+        <b>Subject:</b> ${esc(titleCase(draft.subject)) || "<i>(subject line)</i>"}<br>
         <b>Preview text:</b> A Message For Block Club Readers From ${esc(bizName)}
       </div>
       <div style="max-width:550px;margin:0 auto;">
