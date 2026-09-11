@@ -54,6 +54,10 @@
   .linkrow{display:flex;gap:6px;margin-bottom:6px}
   .linkrow input{flex:1}
   .linkrow button{border:none;background:none;color:var(--muted);cursor:pointer}
+  .fmtbar{display:flex;gap:6px;align-items:center;margin:2px 0 4px}
+  .fmtbar button{border:1px solid var(--line);background:#fff;border-radius:5px;width:28px;height:26px;font-size:13px;cursor:pointer;padding:0}
+  .fmtbar button:hover{background:#f0faf6;border-color:var(--brand)}
+  .fmthint{font-size:11px;color:var(--muted)}
   .tabs{display:flex;gap:4px;padding:0 24px;background:#fff;border-bottom:1px solid var(--line)}
   .tabs button{border:none;background:none;padding:12px 16px;font-size:14px;font-weight:600;color:var(--muted);cursor:pointer;border-bottom:2px solid transparent;margin-bottom:-1px}
   .tabs button.active{color:var(--brand);border-bottom-color:var(--brand)}
@@ -206,6 +210,21 @@ function rmLink(id,i){ const b=blocks.find(b=>b.id===id); b.data.links.splice(i,
 
 function esc(s){ return (s||"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;"); }
 
+/* Wrap the current selection (partial text) in **bold** or *italic* markers. */
+function fmt(fieldId, blockId, key, marker){
+  const el = document.getElementById(fieldId);
+  if(!el) return;
+  const start = el.selectionStart == null ? el.value.length : el.selectionStart;
+  const end = el.selectionEnd == null ? el.value.length : el.selectionEnd;
+  const val = el.value;
+  const sel = val.slice(start, end);
+  const inner = sel || (marker==="**" ? "bold text" : "italic text");
+  el.value = val.slice(0, start) + marker + inner + marker + val.slice(end);
+  upd(blockId, key, el.value);           // updates data + live preview only (field keeps focus)
+  el.focus();
+  el.setSelectionRange(start + marker.length, start + marker.length + inner.length);
+}
+
 function blockEditor(b){
   const d = b.data;
   if(b.type==="image") return `
@@ -214,9 +233,14 @@ function blockEditor(b){
     </div>
     <label>Link when clicked (optional — defaults to your destination link)</label><input type="url" placeholder="https://" value="${esc(d.linkUrl)}" oninput="upd('${b.id}','linkUrl',this.value)">`;
   if(b.type==="headline") return `
-    <label>Headline</label><input type="text" maxlength="140" value="${esc(d.text)}" oninput="upd('${b.id}','text',this.value)">
+    <label>Headline</label>
+    <div class="fmtbar"><button type="button" title="Bold selected text" onclick="fmt('h-${b.id}','${b.id}','text','**')"><b>B</b></button><button type="button" title="Italicize selected text" onclick="fmt('h-${b.id}','${b.id}','text','*')"><i>I</i></button><span class="fmthint">Select part of the text, then B / I</span></div>
+    <input id="h-${b.id}" type="text" maxlength="160" value="${esc(d.text)}" oninput="upd('${b.id}','text',this.value)">
     <label>Link when clicked (optional)</label><input type="url" placeholder="https://" value="${esc(d.linkUrl||"")}" oninput="upd('${b.id}','linkUrl',this.value)">`;
-  if(b.type==="text") return `<label>Text (blank line = new paragraph)</label><textarea oninput="upd('${b.id}','text',this.value)">${esc(d.text)}</textarea>`;
+  if(b.type==="text") return `
+    <label>Text (blank line = new paragraph)</label>
+    <div class="fmtbar"><button type="button" title="Bold selected text" onclick="fmt('ta-${b.id}','${b.id}','text','**')"><b>B</b></button><button type="button" title="Italicize selected text" onclick="fmt('ta-${b.id}','${b.id}','text','*')"><i>I</i></button><span class="fmthint">Select text, then B / I — or type **bold** and *italic*</span></div>
+    <textarea id="ta-${b.id}" oninput="upd('${b.id}','text',this.value)">${esc(d.text)}</textarea>`;
   if(b.type==="button") return `
     <label>Button label</label><input type="text" maxlength="60" value="${esc(d.text)}" oninput="upd('${b.id}','text',this.value)">
     <label>Button link (optional — defaults to your destination link)</label><input type="url" placeholder="https://" value="${esc(d.url)}" oninput="upd('${b.id}','url',this.value)">`;

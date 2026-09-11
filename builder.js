@@ -25,6 +25,11 @@
   function linkifyEmails(escaped, accent) {
     return escaped.replace(EMAIL_RE, '<a href="mailto:$1" style="color:' + accent + ';text-decoration:underline;">$1</a>');
   }
+  function mdInline(escaped) {
+    return escaped
+      .replace(/\*\*(\S[^*]*?\S|\S)\*\*/g, "<strong>$1</strong>")
+      .replace(/\*(\S[^*]*?\S|\S)\*/g, "<em>$1</em>");
+  }
 
   function buildAdHtml(blocks, s, primary, logo) {
     const F = s.fontFamily;
@@ -40,12 +45,13 @@
         return `<tr><td align="center" style="padding:10px 0;Margin:0;font-size:0px;">${link ? `<a target="_blank" href="${esc(link)}">${img}</a>` : img}</td></tr>`;
       }
       if (b.type === "headline" && d.text) {
-        const htext = d.linkUrl ? `<a href="${esc(d.linkUrl)}" target="_blank" style="color:${s.textColor};text-decoration:none;">${esc(d.text)}</a>` : esc(d.text);
+        const hi = mdInline(esc(d.text));
+        const htext = d.linkUrl ? `<a href="${esc(d.linkUrl)}" target="_blank" style="color:${s.textColor};text-decoration:none;">${hi}</a>` : hi;
         return `<tr><td align="center" style="Margin:0;padding:10px 20px;"><h1 style="Margin:0;line-height:1.3;mso-line-height-rule:exactly;font-family:${F};font-size:${s.headlineSize}px;font-weight:bold;color:${s.textColor};">${htext}</h1></td></tr>`;
       }
       if (b.type === "text" && d.text) {
         const paras = String(d.text).split(/\n\s*\n/).map((p) =>
-          `<p style="Margin:0;mso-line-height-rule:exactly;font-family:${F};line-height:24px;color:${s.textColor};font-size:16px;">${linkifyEmails(esc(p), s.accent).replace(/\n/g, "<br>")}</p>`
+          `<p style="Margin:0;mso-line-height-rule:exactly;font-family:${F};line-height:24px;color:${s.textColor};font-size:16px;">${linkifyEmails(mdInline(esc(p)), s.accent).replace(/\n/g, "<br>")}</p>`
         ).join(`<p style="Margin:0;line-height:24px;font-size:16px;"><br></p>`);
         return `<tr><td align="left" style="padding:20px;Margin:0;">${paras}</td></tr>`;
       }
