@@ -63,7 +63,7 @@ async function saveDraft(d) {
   await s.setJSON(d.id, d);
   let idx = (await s.get("__index", { type: "json" })) || [];
   idx = idx.filter((e) => e.id !== d.id);
-  idx.push({ id: d.id, businessName: d.businessName, status: d.status, sendDate: d.sendDate || "", createdAt: d.createdAt, updatedAt: d.updatedAt });
+  idx.push({ id: d.id, businessName: d.businessName, status: d.status, sendDate: d.sendDate || "", createdAt: d.createdAt, updatedAt: d.updatedAt, imagesPurged: !!d.imagesPurged });
   await s.setJSON("__index", idx);
   return d;
 }
@@ -82,6 +82,25 @@ async function listRecent(limit = 50) {
   return idx.slice()
     .sort((a, b) => (b.createdAt || b.updatedAt || "").localeCompare(a.createdAt || a.updatedAt || ""))
     .slice(0, limit);
+}
+// Full index (all drafts) — used by the cleanup job.
+async function listAllIndex() {
+  return (await store().get("__index", { type: "json" })) || [];
+}
+// Permanently remove a draft (blob + index entry).
+async function deleteDraft(id) {
+  const s = store();
+  if (s.delete) await s.delete(id);
+  let idx = (await s.get("__index", { type: "json" })) || [];
+  idx = idx.filter((e) => e.id !== id);
+  await s.setJSON("__index", idx);
+}
+// Flag a draft's images as purged (so cleanup won't reprocess it).
+async function markImagesPurged(id) {
+  const d = await loadDraft(id);
+  if (!d) return;
+  d.imagesPurged = true;
+  await saveDraft(d);
 }
 
 /* ---------- email assembly (authoritative, sanitized) ---------- */
@@ -308,6 +327,6 @@ async function lookupSendDate(env, businessName) {
 module.exports = {
   esc, safeUrl, safeColor, genId, genToken, json, baseUrl,
   ACTIVE_STATES, FROM_NAME, REPLY_TO, DEFAULT_LIST_ID,
-  saveDraft, loadDraft, listActive, listRecent,
+  saveDraft, loadDraft, listActive, listRecent, listAllIndex, deleteDraft, markImagesPurged,
   buildAdHtml, sanitizeDraftInput, formatSendDate, titleCase, assembleEmail, exportToAC, slack, lookupSendDate,
 };
