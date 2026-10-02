@@ -147,6 +147,7 @@
         <button type="button" onclick="addBlock('text')">+ Text</button>
         <button type="button" onclick="addBlock('button')">+ Button</button>
         <button type="button" onclick="addBlock('links')">+ Link list</button>
+        <button type="button" onclick="addBlock('imageText')">+ Image + text</button>
       </div>
     </div>
 
@@ -190,9 +191,10 @@ const DEFAULTS = {
   headline:() => ({ text:"Your headline here", linkUrl:"" }),
   text:    () => ({ text:"" }),
   button:  () => ({ text:"Learn more", url:"" }),
-  links:   () => ({ links:[{label:"",url:""}] })
+  links:   () => ({ links:[{label:"",url:""}] }),
+  imageText:() => ({ url:"", text:"", imageSide:"left", valign:"top", linkUrl:"" })
 };
-const TITLES = { image:"Image", headline:"Headline", text:"Text", button:"Button", links:"Link list" };
+const TITLES = { image:"Image", headline:"Headline", text:"Text", button:"Button", links:"Link list", imageText:"Image + text" };
 
 function addBlock(type){
   blocks.push({ id:"b"+(++uid), type, data:DEFAULTS[type]() });
@@ -244,6 +246,18 @@ function blockEditor(b){
   if(b.type==="button") return `
     <label>Button label</label><input type="text" maxlength="60" value="${esc(d.text)}" oninput="upd('${b.id}','text',this.value)">
     <label>Button link (optional — defaults to your destination link)</label><input type="url" placeholder="https://" value="${esc(d.url)}" oninput="upd('${b.id}','url',this.value)">`;
+  if(b.type==="imageText") return `
+    <div class="drop" id="drop-${b.id}" onclick="pickImage('${b.id}')">
+      ${d.url?`<img src="${esc(d.url)}">Click to replace`:"Click to upload the image (max "+CONFIG.MAX_IMAGE_MB+" MB)"}
+    </div>
+    <label>Text beside the image</label>
+    <div class="fmtbar"><button type="button" title="Bold selected text" onclick="fmt('ta-${b.id}','${b.id}','text','**')"><b>B</b></button><button type="button" title="Italicize selected text" onclick="fmt('ta-${b.id}','${b.id}','text','*')"><i>I</i></button><span class="fmthint">Select text, then B / I</span></div>
+    <textarea id="ta-${b.id}" oninput="upd('${b.id}','text',this.value)">${esc(d.text)}</textarea>
+    <div class="row">
+      <div><label>Image position</label><select onchange="upd('${b.id}','imageSide',this.value)"><option value="left"${d.imageSide!=="right"?" selected":""}>Left</option><option value="right"${d.imageSide==="right"?" selected":""}>Right</option></select></div>
+      <div><label>Vertical align</label><select onchange="upd('${b.id}','valign',this.value)"><option value="top"${d.valign!=="middle"?" selected":""}>Top</option><option value="middle"${d.valign==="middle"?" selected":""}>Center</option></select></div>
+    </div>
+    <label>Image link (optional — defaults to your destination link)</label><input type="url" placeholder="https://" value="${esc(d.linkUrl||"")}" oninput="upd('${b.id}','linkUrl',this.value)">`;
   if(b.type==="links") return d.links.map((l,i)=>`
     <div class="linkrow">
       <input type="text" placeholder="Label" value="${esc(l.label)}" oninput="updLink('${b.id}',${i},'label',this.value)">
@@ -353,6 +367,7 @@ function payloadDraft(){
     const nb = { type:b.type, data:{ ...b.data } };
     if(nb.type==="image" && nb.data.linkUrl) nb.data.linkUrl = normUrl(nb.data.linkUrl);
     if(nb.type==="headline" && nb.data.linkUrl) nb.data.linkUrl = normUrl(nb.data.linkUrl);
+    if(nb.type==="imageText" && nb.data.linkUrl) nb.data.linkUrl = normUrl(nb.data.linkUrl);
     if(nb.type==="button" && nb.data.url) nb.data.url = normUrl(nb.data.url);
     if(nb.type==="links" && Array.isArray(nb.data.links)) nb.data.links = nb.data.links.map(l=>({ label:l.label, url:normUrl(l.url) }));
     return nb;
@@ -470,7 +485,7 @@ async function submitForm(){
       msg.className="msg err"; msg.textContent="Please complete all required fields."; return;
     }
   }
-  if(!blocks.some(b=> (b.type==="image"&&b.data.url) || (["headline","text"].includes(b.type)&&b.data.text) )){
+  if(!blocks.some(b=> (b.type==="image"&&b.data.url) || (["headline","text"].includes(b.type)&&b.data.text) || (b.type==="imageText"&&(b.data.url||b.data.text)) )){
     msg.className="msg err"; msg.textContent="Add at least one content block (image, headline, or text)."; return;
   }
   const btn = document.getElementById("submitBtn");

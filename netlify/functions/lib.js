@@ -152,6 +152,22 @@ function buildAdHtml(blocks, s, primary, logo) {
       return `<tr><td align="left" style="padding:10px 20px;Margin:0;">${ls.map((l) =>
         `<p style="Margin:0;line-height:24px;font-size:16px;"><a href="${esc(safeUrl(l.url))}" target="_blank" style="font-family:${F};color:${s.accent};font-size:16px;">${esc(l.label || l.url)}</a></p>`).join("")}</td></tr>`;
     }
+    if (b.type === "imageText" && (safeUrl(d.url) || d.text)) {
+      const url = safeUrl(d.url);
+      const link = safeUrl(d.linkUrl) || primary;
+      const va = d.valign === "middle" ? "middle" : "top";
+      const img = url ? `<img src="${esc(url)}" alt="" width="100%" style="display:block;width:100%;max-width:100%;height:auto;border:0;outline:none;border-radius:4px;">` : "&nbsp;";
+      const imgInner = (url && link) ? `<a target="_blank" href="${esc(link)}">${img}</a>` : img;
+      const txtInner = d.text
+        ? String(d.text).split(/\n\s*\n/).map((p) => `<p style="Margin:0 0 10px;mso-line-height-rule:exactly;font-family:${F};line-height:22px;color:${s.textColor};font-size:16px;">${linkifyEmails(mdInline(esc(p)), s.accent).replace(/\n/g, "<br>")}</p>`).join("")
+        : "&nbsp;";
+      const imgTd = (pad) => `<td class="sbs-col" width="50%" valign="${va}" style="vertical-align:${va};${pad}">${imgInner}</td>`;
+      const txtTd = (pad) => `<td class="sbs-col" width="50%" valign="${va}" style="vertical-align:${va};${pad}">${txtInner}</td>`;
+      const rowCells = d.imageSide === "right"
+        ? `${txtTd("padding:0 12px 0 0;")}${imgTd("padding:0;")}`
+        : `${imgTd("padding:0 12px 0 0;")}${txtTd("padding:0;")}`;
+      return `<tr><td style="padding:10px 20px;Margin:0;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;"><tr>${rowCells}</tr></table></td></tr>`;
+    }
     return "";
   }).join("");
   return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background-color:${s.bgColor};">${logoRow}${rows}</table>`;
