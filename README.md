@@ -1,5 +1,7 @@
 # Ad Content Portal → Approval Workflow → ActiveCampaign
 
+Hosted on Block Club Chicago's Netlify (project: ad-content-portal-ycud).
+
 A hosted web form where advertising clients submit images, links, and text for
 sponsored emails. Every submission goes through a **staff + client approval
 workflow** with Slack notifications, and only becomes a **draft campaign** in
